@@ -49,6 +49,8 @@ for (const [width, height] of [
   })
 }
 test('guides and internal links', async ({ page, request }) => {
+  const robots = await request.get('/robots.txt')
+  expect(await robots.text()).toContain('Sitemap: https://pocketink.net/sitemap.xml')
   const paths = Array.from(
     (await (await request.get('/sitemap.xml')).text()).matchAll(/<loc>https:\/\/pocketink.net([^<]+)</g),
     (m) => m[1],

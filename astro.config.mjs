@@ -1,6 +1,6 @@
 import { defineConfig } from 'astro/config'
 export default defineConfig({
-  site: 'https://pocketink.net',
+  site: process.env.PAGES_SITE || 'https://pocketink.net',
   base: process.env.PAGES_BASE || '/',
   output: 'static',
   trailingSlash: 'always',
