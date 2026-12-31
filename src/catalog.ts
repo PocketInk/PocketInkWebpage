@@ -18,6 +18,7 @@ export type Release = {
 }
 export const url = (path = '') => import.meta.env.BASE_URL.replace(/\/$/, '') + '/' + path
 export const repo = 'https://github.com/PocketInk/PocketInk'
+export const docs = 'https://docs.pocketink.net/'
 export const guide = {
   'docs/getting-started': [
     'Getting started',

@@ -2,7 +2,7 @@
 import '@fontsource-variable/host-grotesk'
 import '@fontsource/jetbrains-mono/latin-400.css'
 import './style.css'
-import { url, repo } from './catalog'
+import { url, repo, docs } from './catalog'
 interface Props {
   title: string
   description?: string
@@ -13,11 +13,11 @@ const {
 } = Astro.props
 const canonical = new URL(Astro.url.pathname, Astro.site)
 const nav = [
-  ['Home', ''],
-  ['Devices', 'devices/'],
-  ['Releases', 'releases/'],
-  ['Docs', 'docs/'],
-  ['About', 'about/'],
+  ['Home', url()],
+  ['Devices', url('devices/')],
+  ['Releases', url('releases/')],
+  ['Docs', docs],
+  ['About', url('about/')],
 ]
 ---
 
@@ -48,8 +48,8 @@ const nav = [
         <img src={url('pocketink-wordmark.svg')} width="168" height="43" alt="PocketInk" />
       </a>
       <nav id="links" aria-label="Main">
-        {nav.map(([title, path]) => (
-          <a href={url(path)} aria-current={Astro.url.pathname === url(path) ? 'page' : undefined}>
+        {nav.map(([title, href]) => (
+          <a href={href} aria-current={Astro.url.pathname === href ? 'page' : undefined}>
             {title}
           </a>
         ))}

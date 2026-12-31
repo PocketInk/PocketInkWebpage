@@ -1,7 +1,7 @@
 ---
 import Layout from '../Layout.astro'
 import Devices from '../Devices.astro'
-import { url, repo } from '../catalog'
+import { url, repo, docs } from '../catalog'
 import { releases } from '../releases'
 const latest = releases.find((r) => r.channel === 'stable')
 ---
@@ -23,7 +23,7 @@ const latest = releases.find((r) => r.channel === 'stable')
         <a class="button" href={url('install/')}>
           Check your reader <span aria-hidden="true">→</span>
         </a>
-        <a class="button outline" href={url('docs/')}>Read the docs</a>
+        <a class="button outline" href={docs}>Read the docs</a>
       </div>
       <p class="note">
         {latest ? (
@@ -76,7 +76,7 @@ const latest = releases.find((r) => r.channel === 'stable')
           Browse local files, open a book and swipe to keep reading. Try the same steps on a Mac with a
           virtual SD card.
         </p>
-        <a href={url('docs/development/')}>Run the simulator →</a>
+        <a href={docs + 'guides/simulator/'}>Run the simulator →</a>
       </div>
       <div class="details">
         <h3>Built in the open</h3>

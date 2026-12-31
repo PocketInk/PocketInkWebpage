@@ -37,6 +37,10 @@ for (const [width, height] of [
     await page.locator('#previous').click()
     await expect(sample).toHaveAttribute('src', '/three-flashes.png')
     if (width < 761) await page.getByText('Menu', { exact: true }).click()
+    const docs = 'https://docs.pocketink.net/'
+    await expect(page.getByRole('navigation').getByText('Docs', { exact: true })).toHaveAttribute('href', docs)
+    await expect(page.getByText('Read the docs')).toHaveAttribute('href', docs)
+    await expect(page.getByText('Run the simulator')).toHaveAttribute('href', docs + 'guides/simulator/')
     await page.getByRole('navigation').getByText('Devices').click()
     await expect(page.locator('.devices a .screen:visible')).toHaveCount(catalog.devices.length)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
