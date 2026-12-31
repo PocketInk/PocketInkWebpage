@@ -1,14 +1,17 @@
-import { devices, url, type Release } from './catalog'
-import { validate, inspect, writeApp } from './flash'
+import { devices, url, type Firmware, type Release } from './catalog'
+import { capacity, validate, inspect, writeApp } from './flash'
 import type { ESPLoader } from '@espressif/esptool-js'
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const select = (id: string) => byId<HTMLSelectElement>(id)
 const choices = byId<HTMLFieldSetElement>('choices')
 const releases: Release[] = JSON.parse(choices.dataset.releases!)
+const local: Firmware | undefined = choices.dataset.local ? JSON.parse(choices.dataset.local) : undefined
+const binary = byId<HTMLInputElement>('binary')
 const maker = select('maker'),
   model = select('model'),
   variant = select('variant'),
+  source = select('source'),
   channel = select('channel'),
   version = select('version')
 const connect = byId<HTMLButtonElement>('connect'),
@@ -20,7 +23,7 @@ const review = byId('review'),
   progress = byId<HTMLProgressElement>('progress')
 const supported = window.isSecureContext && typeof navigator.serial?.requestPort === 'function'
 let current = devices.find((d) => d.id === new URLSearchParams(location.search).get('device')) ?? devices[0]
-let release: Release | undefined, image: Uint8Array | undefined, loader: ESPLoader | undefined
+let release: Firmware | undefined, image: Uint8Array | undefined, loader: ESPLoader | undefined
 let request: AbortController | undefined
 if (!supported)
   byId('support').textContent =
@@ -31,7 +34,23 @@ function populate(target: HTMLSelectElement, list: string[], value?: string) {
   if (value && list.includes(value)) target.value = value
   target.disabled = !list.length
 }
-async function refresh() {
+async function readRelease(r: Release, signal: AbortSignal, file?: File) {
+  const name = 'pocketink-v' + r.version + '-' + r.device
+  if (!/^[A-Za-z0-9.-]+$/.test(name) || r.manifest !== name + '.json' || r.binary !== name + '.bin')
+    throw Error('Invalid artifact name.')
+  const fetchFile = async (file: string) => {
+    const response = await fetch(url('firmware/' + file), { signal, redirect: 'error' })
+    if (!response.ok) throw Error('Missing firmware artifact.')
+    return response
+  }
+  const manifest = await (await fetchFile(r.manifest)).json()
+  if (JSON.stringify(manifest) !== JSON.stringify(r))
+    throw Error('Manifest differs from the release catalog.')
+  return (file ?? await fetchFile(r.binary)).arrayBuffer()
+}
+
+async function refresh(event?: Event) {
+  if (event?.target !== binary) binary.value = ''
   request?.abort()
   const controller = (request = new AbortController())
   const { signal } = controller
@@ -61,28 +80,35 @@ async function refresh() {
     version.value,
   )
   const status = byId('availability')
-  release = available.find((r) => r.version === version.value)
+  const fromFile = source.value === 'file'
+  const development = fromFile && current.key === 'eego' && local?.channel === 'development'
+  byId('file-choice').hidden = !fromFile
+  byId('channel-label').hidden = byId('version-label').hidden = development
+  byId('file-help').textContent = development
+    ? 'Select build/PocketInk-A4.bin from ./build_a4.sh. Experimental update for a frontlit A4 with a matching bootloader and installed board tag. Stock readers may be incompatible.'
+    : 'The file must match an approved version. For a development build on a frontlit A4, run ./build_a4.sh and make website, then open Installation on localhost.'
+  const selected = available.find((r) => r.version === version.value)
+  release = development ? local : selected
+  binary.disabled = !release
   if (!release) {
     version.replaceChildren(new Option('No approved version', ''))
     version.disabled = true
     status.textContent = 'No approved ' + channel.value + ' image for this profile. Installation is disabled.'
     return
   }
+  const file = binary.files?.[0]
+  if (fromFile && !file) {
+    status.textContent = 'Choose a BIN for ' + release.version + '. The file stays in your browser.'
+    return
+  }
   status.textContent = 'Verifying firmware…'
   try {
     const r = release
-    const name = 'pocketink-v' + r.version + '-' + current.id
-    if (!/^[A-Za-z0-9.-]+$/.test(name) || r.manifest !== name + '.json' || r.binary !== name + '.bin')
-      throw Error('Invalid artifact name.')
-    const fetchFile = async (file: string) => {
-      const response = await fetch(url('firmware/' + file), { signal, redirect: 'error' })
-      if (!response.ok) throw Error('Missing firmware artifact.')
-      return response
-    }
-    const manifest = await (await fetchFile(r.manifest)).json()
-    if (JSON.stringify(manifest) !== JSON.stringify(r))
-      throw Error('Manifest differs from the release catalog.')
-    const data = new Uint8Array(await (await fetchFile(r.binary)).arrayBuffer())
+    if (file && (!/\.bin$/i.test(file.name) || file.size !== r.size || file.size > capacity))
+      throw Error('Expected an application BIN of ' + r.size + ' bytes.')
+    const bytes = development && file ? await file.arrayBuffer() : await readRelease(selected!, signal, file)
+    const data = new Uint8Array(bytes)
+    if (signal.aborted) return
     await validate(data, current, r)
     if (signal.aborted) return
     image = data
@@ -93,6 +119,7 @@ async function refresh() {
   }
 }
 maker.value = current.manufacturer
+if (local && current.key === 'eego') source.value = 'file'
 choices.onchange = refresh
 void refresh()
 backup.onchange = () => {

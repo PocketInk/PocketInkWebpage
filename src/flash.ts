@@ -1,5 +1,5 @@
 import type { ESPLoader } from '@espressif/esptool-js'
-import type { Device, Release } from './catalog'
+import type { Device, Firmware } from './catalog'
 
 function check(condition: boolean, message: string) {
   if (!condition) throw new Error(message)
@@ -9,8 +9,8 @@ export async function digest(data: Uint8Array) {
   return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('')
 }
 const chipId = (d: Device) => (d.chip === 'ESP32-S3' ? 9 : d.chip === 'ESP32-C3' ? 5 : -1)
-const offset = 0x10000,
-  capacity = 0x640000
+const offset = 0x10000
+export const capacity = 0x640000
 
 // Restrict board detection to the digest-checked extent of the app, excluding old slot contents.
 async function imageLength(data: Uint8Array, d: Device) {
@@ -42,7 +42,7 @@ async function imageLength(data: Uint8Array, d: Device) {
   return end + 32
 }
 
-export async function validate(data: Uint8Array, d: Device, r: Release) {
+export async function validate(data: Uint8Array, d: Device, r: Firmware) {
   check(
     r.device === d.id &&
       r.chip === d.chip &&
@@ -56,7 +56,7 @@ export async function validate(data: Uint8Array, d: Device, r: Release) {
   check((await imageLength(data, d)) === data.length, 'Unexpected data after firmware.')
 }
 
-export async function inspect(loader: ESPLoader, d: Device, r: Release) {
+export async function inspect(loader: ESPLoader, d: Device, r: Firmware) {
   await loader.detectChip()
   const info = await loader.getSecurityInfo()
   check(loader.chip.CHIP_NAME === d.chip && info.chipId === chipId(d), 'USB chip mismatch.')
@@ -85,7 +85,7 @@ export async function inspect(loader: ESPLoader, d: Device, r: Release) {
 export async function writeApp(
   loader: ESPLoader,
   data: Uint8Array,
-  r: Release,
+  r: Firmware,
   update: (value: number) => void,
 ) {
   check(

@@ -2,6 +2,18 @@
 import Layout from '../Layout.astro'
 import { channels, devices, url, requirements } from '../catalog'
 import { releases } from '../releases'
+import { existsSync, readFileSync } from 'node:fs'
+
+const manifest = '.artifacts/PocketInk-A4.json'
+const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(Astro.url.hostname)
+let local
+if (import.meta.env.DEV && loopback && existsSync(manifest)) {
+  try {
+    local = JSON.stringify(JSON.parse(readFileSync(manifest, 'utf8')))
+  } catch {
+    console.warn('Cannot read the A4 manifest. Run ./build_a4.sh again.')
+  }
+}
 ---
 
 <Layout title="Install PocketInk">
@@ -11,7 +23,7 @@ import { releases } from '../releases'
     </a>
     <h1>Install PocketInk</h1>
     <p>Match the label on your reader. Chip detection alone cannot identify the model or panel.</p>
-    <fieldset id="choices" data-releases={JSON.stringify(releases)}>
+    <fieldset id="choices" data-releases={JSON.stringify(releases)} data-local={local}>
       <legend>1. Choose your reader and firmware</legend>
       <label>
         Manufacturer
@@ -28,6 +40,13 @@ import { releases } from '../releases'
         Hardware variant<select id="variant"></select>
       </label>
       <label>
+        Firmware source
+        <select id="source">
+          <option value="catalog">Release catalog</option>
+          <option value="file">Local BIN file</option>
+        </select>
+      </label>
+      <label id="channel-label">
         Channel
         <select id="channel">
           {channels.map((c) => (
@@ -35,9 +54,16 @@ import { releases } from '../releases'
           ))}
         </select>
       </label>
-      <label>
+      <label id="version-label">
         Version<select id="version"></select>
       </label>
+      <div id="file-choice" hidden>
+        <label>
+          Application BIN
+          <input type="file" id="binary" accept=".bin" aria-describedby="file-help" />
+        </label>
+        <p id="file-help"></p>
+      </div>
     </fieldset>
     <noscript>Enable JavaScript for device selection or use the command-line guide.</noscript>
     <p id="compat"></p>

@@ -7,6 +7,15 @@ const latest = releases.find((r) => r.channel === 'stable')
 ---
 
 <Layout title="Read freely. Open-source E-Ink firmware">
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <filter id="reader-ink" color-interpolation-filters="sRGB">
+      <!-- Turn the grayscale preview into black ink with transparent paper. -->
+      <feColorMatrix values="0 0 0 0 0
+                             0 0 0 0 0
+                             0 0 0 0 0
+                            -1 0 0 1 0" />
+    </filter>
+  </svg>
   <section class="wrap hero" data-enter>
     <div class="intro">
       <small>Open-source E-Ink firmware</small>

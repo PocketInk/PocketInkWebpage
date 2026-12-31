@@ -1,20 +1,22 @@
 import data from '../config/devices.json'
 export const { devices, channels, requirements } = data
 export type Device = (typeof devices)[number]
-export type Release = {
+export type Firmware = {
   device: string
   chip: string
   board: string
   channel: string
   version: string
-  built: string
   size: number
-  binary: string
   sha256: string
+  layout: { offset: number; capacity: number; boot: string; table: string; selector: string }
+}
+export type Release = Firmware & {
+  built: string
+  binary: string
   manifest: string
   commit: string
   upstream: string
-  layout: { offset: number; capacity: number; boot: string; table: string; selector: string }
 }
 export const url = (path = '') => import.meta.env.BASE_URL.replace(/\/$/, '') + '/' + path
 export const repo = 'https://github.com/PocketInk/PocketInk'
@@ -29,6 +31,8 @@ export const guide = {
     'USB installation',
     'Start with a data cable, a charged reader and a backup of your SD card. The installer needs a desktop browser with Web Serial on localhost or HTTPS. If Web Serial is unavailable, use the command line on macOS.',
     'In the project directory, run make backup to list USB ports. Use make backup PORT=/dev/cu.YOUR_PORT to read the flash twice. Keep both the dump and its SHA-256 file private.',
+    'For a local test on a frontlit EEGOREAD A4, run ./build_a4.sh and then make website. Open Installation at the local address, choose Local BIN file and select build/PocketInk-A4.bin. Keep the matching JSON beside it. Reload the page after each build. The public site accepts only approved versions.',
+    'Compare the SHA-256 with the script output. Confirm your backup, connect the reader and review the app0 write. Stop on any mismatch. This cannot convert an incompatible stock reader. Keep the cable connected and the page open until readback succeeds. Restart manually and check About.',
     'For approved A4 bench testing only, run make build-eego and make flash-eego PORT=/dev/cu.YOUR_PORT. The tool checks the existing bootloader, app0 selector, partitions and board tag before asking for confirmation. Stop if anything differs. Other profiles have no local write command.',
   ],
   'docs/recovery': [

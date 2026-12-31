@@ -74,7 +74,11 @@ test('guides and internal links', async ({ page, request }) => {
 })
 test('unverified device and unsupported browser', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { value: undefined }))
-  await page.goto('/install/')
+  await page.goto('/')
+  await page.getByRole('navigation').getByText('Installation').click()
+  await expect(page.locator('#choices')).not.toHaveAttribute('data-local')
+  await page.locator('#source').selectOption('file')
+  await expect(page.locator('#binary')).toBeDisabled()
   await expect(page.locator('#support')).toContainText('unavailable')
   await expect(page.locator('#channel')).toHaveValue('stable')
   await page.locator('#model').selectOption('A4 Lite')
@@ -92,6 +96,36 @@ const filename = (existsSync(dir) ? readdirSync(dir) : [])
   .sort((a, b) => statSync(dir + b).mtimeMs - statSync(dir + a).mtimeMs)[0]
 test.describe('real development image with mock serial access', () => {
   test.skip(!filename, 'Build and verify eego_a4 for integration coverage')
+  test('local A4 file matches the build and is cleared on profile change', async ({ page }) => {
+    const r = JSON.parse(readFileSync(dir + filename, 'utf8'))
+    await page.route('**/install/', async (route) => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('id="choices"', `id="choices" data-local='${JSON.stringify(r)}'`)
+      await route.fulfill({ response, body })
+    })
+    await page.addInitScript(() => Object.defineProperty(navigator, 'serial', {
+      value: { requestPort: async () => { throw Error('USB denied') } },
+    }))
+    await page.goto('/install/')
+    const file = page.locator('#binary')
+    await expect(file).toBeVisible()
+    await expect(page.locator('#backup')).toBeDisabled()
+    const buffer = readFileSync(dir + r.binary)
+    buffer[100] ^= 1
+    await file.setInputFiles({ name: 'wrong.bin', mimeType: 'application/octet-stream', buffer })
+    await expect(page.locator('#availability')).toContainText('Installation blocked')
+    await expect(page.locator('#backup')).toBeDisabled()
+    await file.setInputFiles(dir + r.binary)
+    await expect(page.locator('#availability')).toContainText(r.sha256)
+    await page.locator('#backup').check()
+    await page.locator('#connect').click()
+    await expect(page.locator('#result')).toContainText('USB denied')
+    await page.locator('#backup').check()
+    await page.locator('#model').selectOption('A4 Lite')
+    await expect(file).toHaveValue('')
+    await expect(file).toBeDisabled()
+    await expect(page.locator('#connect')).toBeDisabled()
+  })
   for (const missing of [true, false]) {
     test(
       missing ? 'missing binary blocks connection' : 'selected version, USB permission denied',
@@ -129,6 +163,10 @@ test.describe('real development image with mock serial access', () => {
           await page.locator('#backup').check()
           await page.locator('#connect').click()
           await expect(page.locator('#result')).toContainText('USB denied')
+          await page.locator('#source').selectOption('file')
+          await expect(page.locator('#backup')).toBeDisabled()
+          await page.locator('#binary').setInputFiles(dir + r.binary)
+          await expect(page.locator('#availability')).toContainText(r.sha256)
         }
         await expect(page.locator('#connect')).toBeDisabled()
         await expect(page.locator('#write')).toBeHidden()
