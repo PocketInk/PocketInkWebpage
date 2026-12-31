@@ -1,0 +1,102 @@
+---
+import '@fontsource-variable/host-grotesk'
+import '@fontsource/jetbrains-mono/latin-400.css'
+import './style.css'
+import { url, repo } from './catalog'
+interface Props {
+  title: string
+  description?: string
+}
+const {
+  title,
+  description = 'Open-source firmware for E-Ink readers. Explore PocketInk devices, installation instructions and development builds.',
+} = Astro.props
+const canonical = new URL(Astro.url.pathname.slice(url().length), Astro.site)
+const nav = [
+  ['Home', ''],
+  ['Devices', 'devices/'],
+  ['Releases', 'releases/'],
+  ['Docs', 'docs/'],
+  ['About', 'about/'],
+]
+---
+
+<!doctype html>
+<html lang="en" data-type="software">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · PocketInk</title>
+    <link rel="canonical" href={canonical} />
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
+    <meta name="theme-color" content="#f8f8f8" />
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title + ' · PocketInk'} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content={new URL('night-train.png', Astro.site)} />
+    <link rel="icon" type="image/svg+xml" href={url('mark.svg')} />
+  </head>
+  <body>
+    <a class="skip" href="#content">
+      Skip to content
+    </a>
+    <header class="wrap">
+      <a class="brand" href={url()}>
+        <img src={url('pocketink-wordmark.svg')} width="168" height="43" alt="PocketInk" />
+      </a>
+      <nav id="links" aria-label="Main">
+        {nav.map(([title, path]) => (
+          <a href={url(path)} aria-current={Astro.url.pathname === url(path) ? 'page' : undefined}>
+            {title}
+          </a>
+        ))}
+      </nav>
+      <a class="source" href={repo}>
+        GitHub
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M3 13 13 3M3 3h10v10" />
+        </svg>
+      </a>
+      <button class="menu" aria-controls="links" aria-expanded="false">
+        Menu
+      </button>
+    </header>
+    <main id="content">
+      <slot />
+    </main>
+    <footer>
+      <div class="wrap">
+        <strong>Read freely.</strong>
+        <div class="foot">
+          <a href={url('license/')}>License</a>
+          <a href={url('changelog/')}>Changelog</a>
+          <a href={url('troubleshooting/')}>Troubleshooting</a>
+          <a href={repo}>GitHub ↗</a>
+        </div>
+        <p>
+          PocketInk is based on{' '}
+          <a href="https://github.com/crosspoint-reader/crosspoint-reader">CrossPoint Reader</a>.
+        </p>
+      </div>
+    </footer>
+    <script>
+      const menu = document.querySelector<HTMLButtonElement>('.menu')!
+      const links = document.querySelector('nav')!
+      function toggle(open: boolean) {
+        menu.setAttribute('aria-expanded', String(open))
+        menu.textContent = open ? 'Close' : 'Menu'
+        links.classList.toggle('open', open)
+      }
+      menu.onclick = () => toggle(!links.classList.contains('open'))
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && links.classList.contains('open')) {
+          toggle(false)
+          menu.focus()
+        }
+      })
+    </script>
+  </body>
+</html>

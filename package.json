@@ -1,0 +1,25 @@
+{
+  "name": "pocketink-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "test": "playwright test",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@espressif/esptool-js": "0.8.3",
+    "@fontsource-variable/host-grotesk": "6.0.0",
+    "@fontsource/jetbrains-mono": "6.0.1",
+    "astro": "7.5.5"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@playwright/test": "1.66.1",
+    "@types/node": "^24.19.5",
+    "@types/w3c-web-serial": "1.0.9",
+    "typescript": "6.0.3"
+  }
+}

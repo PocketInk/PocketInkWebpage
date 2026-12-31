@@ -1,0 +1,109 @@
+---
+import Layout from '../Layout.astro'
+import Devices from '../Devices.astro'
+import { devices, guide, url, repo, requirements } from '../catalog'
+import { releases } from '../releases'
+export function getStaticPaths() {
+  return ['devices', 'docs', 'releases', ...Object.keys(guide), ...devices.map((d) => 'devices/' + d.id)].map(
+    (path) => ({ params: { path } }),
+  )
+}
+const path = Astro.params.path!
+const device = devices.find((d) => 'devices/' + d.id === path)
+const copy = guide[path as keyof typeof guide]
+const title = device
+  ? device.manufacturer + ' ' + device.model
+  : (copy?.[0] ?? { docs: 'Documentation', devices: 'Device catalog', releases: 'Firmware releases' }[path]!)
+---
+
+<Layout title={title}>
+  <article class="wrap prose" data-enter>
+    <a class="crumb" href={device ? url('devices/') : path.startsWith('docs/') ? url('docs/') : url()}>
+      ← {device ? 'Devices' : path.startsWith('docs/') ? 'Docs' : 'PocketInk'}
+    </a>
+    <h1>{title}</h1>
+    {device && (
+      <>
+        <p>{device.notes}</p>
+        <dl>
+          {Object.entries({
+            Variant: device.variant,
+            Panel: device.resolution.join(' × ') + ' pixels',
+            Processor: device.chip,
+            'Profile features': device.capabilities.join(', '),
+            Firmware: device.build ? 'Build verified' : 'Experimental',
+            Simulator: device.simulated ? 'Simulator verified' : 'Experimental',
+            Hardware: device.hardware ? 'Physical hardware verified' : 'Experimental · unverified',
+          }).map(([k, v]) => (
+            <div>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <h2>Before installation</h2>
+        <p>{requirements}</p>
+        <a class="button" href={url('install/?device=' + device.id)}>
+          Check firmware →
+        </a>
+      </>
+    )}
+    {path === 'devices' && (
+      <>
+        <p>
+          Build and simulator results describe software tests. Each reader needs separate physical checks.
+        </p>
+        <Devices />
+      </>
+    )}
+    {path === 'releases' && (
+      <>
+        {releases.length === 0 ? (
+          <p>No PocketInk firmware has been approved for installation.</p>
+        ) : (
+          releases.map((r) => (
+            <p>
+              {devices.find((d) => d.id === r.device)?.model} · {r.channel} · v{r.version}{' '}
+              <a href={url('firmware/' + r.manifest)}>Manifest</a> ·{' '}
+              <a href={repo + '/releases/tag/v' + r.version}>Download and notices</a>
+            </p>
+          ))
+        )}
+        <a href={url('changelog/')}>Read the changelog →</a>
+      </>
+    )}
+    {path === 'docs' && (
+      <div class="rows">
+        {Object.entries(guide)
+          .filter(([k]) => k.startsWith('docs/') || k === 'troubleshooting')
+          .map(([k, v]) => (
+            <a href={url(k + '/')}>
+              <strong>{v[0]}</strong>
+              <b>↗</b>
+            </a>
+          ))}
+      </div>
+    )}
+    {copy?.slice(1).map((text) => (
+      <p>{text}</p>
+    ))}
+    {path === 'license' && (
+      <p>
+        <a href={repo + '/tree/develop/licenses'}>Firmware notices</a> ·{' '}
+        <a href={url('host-grotesk-license.txt')}>Host Grotesk</a> ·{' '}
+        <a href={url('jetbrains-license.txt')}>JetBrains Mono</a>
+      </p>
+    )}
+    {path === 'docs/development' && <pre>git clone --recursive {repo}.git
+cd PocketInk
+make setup
+make doctor
+make sim</pre>}
+    {copy && (
+      <div class="actions">
+        <a href={url('docs/')}>All guides</a>
+        <a href={url('devices/')}>Device catalog</a>
+      </div>
+    )}
+  </article>
+</Layout>

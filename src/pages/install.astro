@@ -1,0 +1,80 @@
+---
+import Layout from '../Layout.astro'
+import { channels, devices, url, requirements } from '../catalog'
+import { releases } from '../releases'
+---
+
+<Layout title="Install PocketInk">
+  <article class="wrap prose" data-enter>
+    <a class="crumb" href={url('devices/')}>
+      ← Device catalog
+    </a>
+    <h1>Install PocketInk</h1>
+    <p>Match the label on your reader. Chip detection alone cannot identify the model or panel.</p>
+    <fieldset id="choices" data-releases={JSON.stringify(releases)}>
+      <legend>1. Choose your reader and firmware</legend>
+      <label>
+        Manufacturer
+        <select id="maker">
+          {[...new Set(devices.map((d) => d.manufacturer))].map((m) => (
+            <option>{m}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Model<select id="model"></select>
+      </label>
+      <label>
+        Hardware variant<select id="variant"></select>
+      </label>
+      <label>
+        Channel
+        <select id="channel">
+          {channels.map((c) => (
+            <option>{c}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Version<select id="version"></select>
+      </label>
+    </fieldset>
+    <noscript>Enable JavaScript for device selection or use the command-line guide.</noscript>
+    <p id="compat"></p>
+    <p id="availability" class="status" role="status">
+      Checking release catalog…
+    </p>
+    <h2>2. Protect your books</h2>
+    <p>{requirements} Back up your SD card separately. A failed write can leave the reader unable to boot.</p>
+    <p>
+      <a href={url('docs/installation/')}>Backup and command-line instructions</a> ·{' '}
+      <a href={url('docs/recovery/')}>Recovery guide</a>
+    </p>
+    <label>
+      <input id="backup" type="checkbox" disabled /> I verified my backup and checked the model and panel.
+    </label>
+    <h2>3. Connect over USB</h2>
+    <p id="support">Use a desktop browser with Web Serial on HTTPS or localhost.</p>
+    <button class="button" id="connect" disabled>
+      Connect reader
+    </button>
+    <div id="review" hidden>
+      <h2>4. Review the write</h2>
+      <p class="status" id="summary"></p>
+      <label>
+        <input id="confirm" type="checkbox" /> I authorize overwriting this reader’s active app0 partition.
+      </label>
+      <div class="actions">
+        <button id="write" class="button" disabled>
+          Install firmware
+        </button>
+        <button id="cancel">Disconnect</button>
+      </div>
+    </div>
+    <progress id="progress" aria-label="Flash progress" hidden></progress>
+    <p role="status" id="result"></p>
+  </article>
+  <script>
+    import '../installer'
+  </script>
+</Layout>

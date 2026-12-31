@@ -1,0 +1,13 @@
+{
+  "upstream":"5238908583822fe80ecbd7dac8ee879331f6d600",
+  "channels":["stable","beta","nightly"],
+  "requirements":"16 MiB flash, matching PocketInk layout and bootloader, factory app0 OTA selector, verified backup, unrestricted download mode and a USB data cable.",
+  "devices":[
+    {"key":"eego","id":"eegoread-a4","manufacturer":"EEGOREAD","model":"A4","variant":"Frontlight","chip":"ESP32-S3","resolution":[768,552],"capabilities":["Touch","RTC","Warm and cool frontlight"],"env":"eego_a4","board":"eego_a4","sim":"simulator_eego_a4","notes":"Primary target. Check the UC8279C panel and GSLX680 touch controller.","build":true,"simulated":true,"hardware":false},
+    {"key":"eego-lite","id":"eegoread-a4-lite","manufacturer":"EEGOREAD","model":"A4 Lite","variant":"No frontlight","chip":"ESP32-S3","resolution":[768,552],"capabilities":["Touch","RTC"],"env":"eego_a4","board":"eego_a4","sim":"simulator_eego_a4_no_frontlight","notes":"This profile models an A4 without a light. Retail Lite board equivalence is unconfirmed.","build":true,"simulated":true,"hardware":false},
+    {"key":"metalio","id":"metalio-eink-4","manufacturer":"Metalio","model":"E-Ink 4","variant":"SSD1677","chip":"ESP32-S3","resolution":[800,480],"capabilities":["Touch","RTC","Tilt","Haptics"],"env":"metalio_eink4","board":"metalio_eink4","sim":"simulator_metalio_eink4","notes":"Check the model label. The Plus has a different display and processor.","build":true,"simulated":true,"hardware":false},
+    {"key":"x3","id":"xteink-x3","manufacturer":"Xteink","model":"X3","variant":"UC8253","chip":"ESP32-C3","resolution":[792,528],"capabilities":["Buttons","Tilt"],"env":"default","board":"x4","sim":"simulator_x3","notes":"Shares a runtime-detected C3 binary with X4. Simulator uses the original panel.","build":true,"simulated":true,"hardware":false},
+    {"key":"x4","id":"xteink-x4","manufacturer":"Xteink","model":"X4","variant":"SSD1677","chip":"ESP32-C3","resolution":[800,480],"capabilities":["Buttons"],"env":"default","board":"x4","sim":"simulator","notes":"Original X4 only. Excludes Classic and Pro.","build":true,"simulated":true,"hardware":false},
+    {"key":"x4-pro","id":"xteink-x4-pro","manufacturer":"Xteink","model":"X4 Pro","variant":"SSD1677","chip":"ESP32-S3","resolution":[800,480],"capabilities":["Touch","RTC","Home key","Frontlight"],"env":"x4pro","board":"x4pro","sim":"simulator_x4_pro","notes":"Check the panel revision before selecting this profile.","build":true,"simulated":true,"hardware":false}
+  ]
+}

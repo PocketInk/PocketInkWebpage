@@ -1,0 +1,158 @@
+import { expect, test } from '@playwright/test'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { inspect, validate, writeApp } from '../src/flash'
+const catalog = JSON.parse(readFileSync('config/devices.json', 'utf8'))
+
+for (const [width, height] of [
+  [1440, 900],
+  [1280, 720],
+  [1024, 768],
+  [980, 700],
+  [820, 1180],
+  [768, 1024],
+  [390, 844],
+  [320, 740],
+]) {
+  test('reader preview ' + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height })
+    await page.goto('/')
+    await page.evaluate(() => document.fonts.ready)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    const gap = await page.evaluate(() =>
+      document.querySelector('#turn')!.getBoundingClientRect().top -
+      document.querySelector('#reader')!.getBoundingClientRect().bottom,
+    )
+    expect(gap).toBeGreaterThanOrEqual(8)
+    await page.screenshot({ path: info.outputPath('home.png'), fullPage: true })
+    const sample = page.locator('#reader img:visible')
+    await expect(sample).toHaveAttribute('src', '/lighthouse.webp')
+    await page.locator('#turn').click()
+    await expect(sample).toHaveAttribute('src', '/night-train.png')
+    await page.screenshot({ path: info.outputPath('sample.png') })
+    await page.locator('#reader').click()
+    await expect(sample).toHaveAttribute('src', '/three-flashes.png')
+    await expect(page.locator('.pager output')).toHaveText('3 / 3')
+    await page.locator('#turn').click()
+    await expect(sample).toHaveAttribute('src', '/lighthouse.webp')
+    await page.locator('#previous').click()
+    await expect(sample).toHaveAttribute('src', '/three-flashes.png')
+    if (width < 761) await page.getByText('Menu', { exact: true }).click()
+    await page.getByRole('navigation').getByText('Devices').click()
+    await expect(page.locator('.devices a .screen:visible')).toHaveCount(catalog.devices.length)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.screenshot({ path: info.outputPath('devices.png'), fullPage: true })
+    await page.getByText('Xteink X4 Pro', { exact: true }).click()
+    await page.getByText('Check firmware').click()
+    await expect(page.locator('#model')).toHaveValue('X4 Pro')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await page.screenshot({ path: info.outputPath('install.png'), fullPage: true })
+  })
+}
+test('guides and internal links', async ({ page, request }) => {
+  const paths = Array.from(
+    (await (await request.get('/sitemap.xml')).text()).matchAll(/<loc>https:\/\/pocketink.net([^<]+)</g),
+    (m) => m[1],
+  )
+  expect(paths.length).toBeGreaterThanOrEqual(16)
+  const links = new Set<string>()
+  for (const path of paths) {
+    expect((await page.goto(path))!.ok()).toBeTruthy()
+    await expect(page.locator('h1')).toHaveCount(1)
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://pocketink.net' + path)
+    for (const href of await page
+      .locator('a[href^="/"]')
+      .evaluateAll((list) => list.map((a) => a.getAttribute('href')!)))
+      links.add(href)
+  }
+  for (const href of links) expect((await request.get(href)).ok(), href).toBe(true)
+})
+test('unverified device and unsupported browser', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { value: undefined }))
+  await page.goto('/install/')
+  await expect(page.locator('#support')).toContainText('unavailable')
+  await expect(page.locator('#channel')).toHaveValue('stable')
+  await page.locator('#model').selectOption('A4 Lite')
+  await expect(page.locator('#variant')).toHaveValue('No frontlight')
+  await page.locator('#channel').selectOption('beta')
+  await expect(page.locator('#availability')).toContainText('No approved beta')
+  await expect(page.locator('#version')).toBeDisabled()
+  await expect(page.locator('#connect')).toBeDisabled()
+  await expect(page.locator('#write')).toBeHidden()
+})
+
+const dir = '.artifacts/development/'
+const filename = (existsSync(dir) ? readdirSync(dir) : [])
+  .filter((f) => f.endsWith('-eegoread-a4.json'))
+  .sort((a, b) => statSync(dir + b).mtimeMs - statSync(dir + a).mtimeMs)[0]
+test.describe('real development image with mock serial access', () => {
+  test.skip(!filename, 'Build and verify eego_a4 for integration coverage')
+  for (const missing of [true, false]) {
+    test(
+      missing ? 'missing binary blocks connection' : 'selected version, USB permission denied',
+      async ({ page }) => {
+        const r = JSON.parse(readFileSync(dir + filename, 'utf8'))
+        // Supply the real dev manifest to this isolated Firefox response only.
+        await page.route('**/install/', async (route) => {
+          const response = await route.fetch()
+          const html = (await response.text())
+            .replace(/data-releases="[^"]*"/, "data-releases='" + JSON.stringify([r]) + "'")
+            .replace('<select id="channel">', '<select id="channel"><option selected>development</option>')
+          await route.fulfill({ response, body: html })
+        })
+        await page.route('**/firmware/*', (route) => {
+          const file = route.request().url().split('/').pop()!
+          if (file === r.manifest || (!missing && file === r.binary))
+            return route.fulfill({ path: dir + file })
+          return route.fulfill({ status: 404 })
+        })
+        await page.addInitScript(() =>
+          Object.defineProperty(navigator, 'serial', {
+            value: {
+              requestPort: async () => {
+                throw new DOMException('USB denied', 'NotAllowedError')
+              },
+            },
+          }),
+        )
+        await page.goto('/install/')
+        await expect(page.locator('#version')).toHaveValue(r.version)
+        await expect(page.locator('#availability')).toContainText(
+          missing ? 'Missing firmware' : 'Verified image',
+        )
+        if (!missing) {
+          await page.locator('#backup').check()
+          await page.locator('#connect').click()
+          await expect(page.locator('#result')).toContainText('USB denied')
+        }
+        await expect(page.locator('#connect')).toBeDisabled()
+        await expect(page.locator('#write')).toBeHidden()
+      },
+    )
+  }
+  test('reject protected ROM and verify real progress on interrupted write', async () => {
+    const r = JSON.parse(readFileSync(dir + filename, 'utf8'))
+    const bytes = new Uint8Array(readFileSync(dir + r.binary))
+    const d = catalog.devices[0]
+    await validate(bytes, d, r)
+    await expect(validate(bytes, catalog.devices[2], r)).rejects.toThrow('mismatch')
+    const rom = {
+      detectChip: async () => {},
+      chip: { CHIP_NAME: d.chip },
+      getSecurityInfo: async () => ({ chipId: 9, flags: 1, flashCryptCnt: 0 }),
+    }
+    await expect(inspect(rom as any, d, r)).rejects.toThrow('restricted')
+    const progress: number[] = []
+    const serial = {
+      writeFlash: async (opts: any) => {
+        expect(opts.eraseAll).toBe(false)
+        expect(opts.fileArray[0].address).toBe(65536)
+        opts.reportProgress(0, 1, 4)
+        throw Error('Cable disconnected')
+      },
+    }
+    await expect(writeApp(serial as any, bytes, r, (n) => progress.push(n))).rejects.toThrow(
+      'Cable disconnected',
+    )
+    expect(progress).toEqual([0.25])
+  })
+})
