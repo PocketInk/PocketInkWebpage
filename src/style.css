@@ -4,6 +4,7 @@
   --muted: #404040;
   --line: #999;
   --surface: #e9e9e9;
+  --track: #ccc;
   --serif: Baskerville, 'Times New Roman', serif;
   --header: 96px;
   color: var(--ink);
@@ -11,6 +12,19 @@
   font:
     18px/1.5 'Host Grotesk Variable',
     sans-serif;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #f1f1f1;
+  --paper: #181818;
+  --muted: #c4c4c4;
+  --line: #666;
+  --surface: #242424;
+  --track: #525252;
+}
+[data-theme='dark'] .brand img,
+[data-theme='dark'] #reader {
+  filter: invert(94%);
 }
 * {
   box-sizing: border-box;
@@ -61,14 +75,14 @@ button,
   outline-offset: 4px;
 }
 ::selection {
-  color: white;
-  background: black;
+  color: var(--paper);
+  background: var(--ink);
 }
 .skip {
   position: absolute;
   top: -8rem;
   left: 1rem;
-  background: white;
+  background: var(--paper);
   padding: 0.7rem;
   z-index: 5;
 }
@@ -78,6 +92,7 @@ button,
 header,
 nav,
 .brand,
+.tools,
 .source,
 .foot,
 .actions,
@@ -106,6 +121,63 @@ header a,
 }
 .brand img {
   height: auto;
+}
+.tools {
+  gap: 20px;
+}
+.theme {
+  --step: 36px;
+  touch-action: pan-y pinch-zoom;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, var(--step));
+  place-items: center;
+  padding: 0 2px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 24px;
+}
+:root:not([data-theme]) .theme {
+  display: none;
+}
+.theme::before,
+.theme::after {
+  content: '';
+  position: absolute;
+  border-radius: inherit;
+}
+.theme::before {
+  width: 100%;
+  height: var(--step);
+  border: 1px solid var(--ink);
+  box-sizing: border-box;
+}
+.theme:hover::before {
+  background: var(--surface);
+}
+.theme::after {
+  left: 5px;
+  width: calc(var(--step) - 6px);
+  aspect-ratio: 1;
+  background: var(--ink);
+}
+[data-theme='dark'] .theme::after {
+  transform: translateX(var(--step));
+}
+.theme svg {
+  z-index: 1;
+}
+[data-theme='light'] .sun,
+[data-theme='dark'] .moon {
+  color: var(--paper);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .theme::after {
+    transition: transform 180ms ease;
+  }
+  .theme svg {
+    transition: color 180ms ease;
+  }
 }
 nav,
 .foot {
@@ -235,7 +307,7 @@ p {
   line-height: 1;
 }
 .button:where(:hover:not(:disabled)) {
-  background: #333;
+  background: var(--muted);
 }
 .button.outline {
   background: transparent;
@@ -292,14 +364,14 @@ p {
   min-width: 0;
   margin: 0 18px;
   height: 4px;
-  background: #ccc;
+  background: var(--track);
   border: none;
 }
 .pager progress::-moz-progress-bar {
   background: var(--ink);
 }
 .pager progress::-webkit-progress-bar {
-  background: #ccc;
+  background: var(--track);
 }
 .pager progress::-webkit-progress-value {
   background: var(--ink);
@@ -367,9 +439,12 @@ dl div:last-child {
   padding: 60px 0 60px 14%;
 }
 footer {
-  background: var(--ink);
-  color: var(--paper);
+  background: #101010;
+  color: #f8f8f8;
   padding: 62px 0;
+}
+footer :focus-visible {
+  outline-color: currentColor;
 }
 footer strong {
   font: italic clamp(3rem, 7vw, 6rem) var(--serif);
@@ -517,7 +592,13 @@ progress {
     width: 144px;
   }
   nav {
-    gap: 20px;
+    gap: clamp(12px, 5vw - 28px, 20px);
+  }
+  .tools {
+    gap: 12px;
+  }
+  .source {
+    padding: 0 10px;
   }
   .rows strong {
     font-size: 1.2rem;
@@ -529,7 +610,16 @@ progress {
     --header: 72px;
   }
   .brand img {
-    width: 130px;
+    width: min(130px, 32vw);
+  }
+  .theme {
+    --step: 32px;
+  }
+  .theme svg {
+    width: 17px;
+  }
+  .source svg {
+    display: none;
   }
   .actions .button {
     padding: 10px 12px;
@@ -556,12 +646,10 @@ progress {
   }
   .menu {
     display: block;
-    padding: 0 0 0 15px;
+    padding: 0 0 0 6px;
   }
-  .source {
-    margin-left: auto;
-    margin-right: 8px;
-    padding: 0 10px;
+  .tools {
+    gap: 8px;
   }
   .hero,
   .feature,
@@ -664,8 +752,11 @@ progress {
   }
 }
 @media (max-width: 360px) {
-  .brand img {
-    width: 112px;
+  .tools {
+    gap: 4px;
+  }
+  .source {
+    padding: 0 7px;
   }
   .actions .button {
     padding-inline: 8px;

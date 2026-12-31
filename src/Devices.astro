@@ -79,6 +79,11 @@ import { devices, url } from './catalog'
     align-items: end;
     mix-blend-mode: multiply;
   }
+  :global([data-theme='dark']) .mockup {
+    mix-blend-mode: normal;
+    --ink: #101010;
+    --paper: #f8f8f8;
+  }
   .case {
     display: grid;
     justify-items: center;

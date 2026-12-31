@@ -32,6 +32,55 @@ const nav = [
     <meta name="page-type" content="software" />
     <meta name="site-kind" content="software" />
     <meta name="theme-color" content="#f8f8f8" />
+    <script is:inline>
+      {
+        const system = matchMedia('(prefers-color-scheme: dark)')
+        let preference
+        try {
+          preference = localStorage.getItem('theme')
+        } catch {
+          // Storage may be blocked by privacy settings.
+        }
+        function applyTheme() {
+          const dark = preference ? preference === 'dark' : system.matches
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+          document.querySelector('meta[name="theme-color"]').content = dark ? '#181818' : '#f8f8f8'
+          document.querySelector('.theme')?.setAttribute('aria-checked', String(dark))
+        }
+        applyTheme()
+        system.addEventListener('change', applyTheme)
+        document.addEventListener('DOMContentLoaded', () => {
+          const button = document.querySelector('.theme')
+          applyTheme()
+          function choose(theme) {
+            preference = theme
+            applyTheme()
+            try {
+              localStorage.setItem('theme', theme)
+            } catch {
+              // Keep the selection for the current page.
+            }
+          }
+          let startX, swiped
+          button.onpointerdown = (event) => {
+            if (!event.isPrimary || event.button !== 0) return
+            startX = event.clientX
+            swiped = false
+            button.setPointerCapture(event.pointerId)
+          }
+          button.onpointerup = (event) => {
+            if (!button.hasPointerCapture(event.pointerId)) return
+            const distance = event.clientX - startX
+            swiped = Math.abs(distance) > 10
+            if (swiped) choose(distance > 0 ? 'dark' : 'light')
+          }
+          button.onclick = (event) => {
+            if (swiped && event.detail) return
+            choose(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')
+          }
+        })
+      }
+    </script>
     <meta name="description" content={description} />
     <meta property="og:title" content={title + ' · PocketInk'} />
     <meta property="og:description" content={description} />
@@ -55,15 +104,26 @@ const nav = [
           </a>
         ))}
       </nav>
-      <a class="source" href={repo}>
-        GitHub
-        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-          <path d="M3 13 13 3M3 3h10v10" />
-        </svg>
-      </a>
-      <button class="menu" aria-controls="links" aria-expanded="false">
-        Menu
-      </button>
+      <div class="tools">
+        <button class="theme" role="switch" aria-label="Dark mode" aria-checked="false" title="Toggle dark mode">
+          <svg class="sun" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+          </svg>
+          <svg class="moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z" />
+          </svg>
+        </button>
+        <a class="source" href={repo}>
+          GitHub
+          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M3 13 13 3M3 3h10v10" />
+          </svg>
+        </a>
+        <button class="menu" aria-controls="links" aria-expanded="false">
+          Menu
+        </button>
+      </div>
     </header>
     <main id="content">
       <slot />
