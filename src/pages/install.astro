@@ -2,18 +2,6 @@
 import Layout from '../Layout.astro'
 import { channels, devices, url, requirements } from '../catalog'
 import { releases } from '../releases'
-import { existsSync, readFileSync } from 'node:fs'
-
-const manifest = '.artifacts/PocketInk-A4.json'
-const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(Astro.url.hostname)
-let local
-if (import.meta.env.DEV && loopback && existsSync(manifest)) {
-  try {
-    local = JSON.stringify(JSON.parse(readFileSync(manifest, 'utf8')))
-  } catch {
-    console.warn('Cannot read the A4 manifest. Run ./build_a4.sh again.')
-  }
-}
 ---
 
 <Layout title="Install PocketInk">
@@ -23,7 +11,7 @@ if (import.meta.env.DEV && loopback && existsSync(manifest)) {
     </a>
     <h1>Install PocketInk</h1>
     <p>Match the label on your reader. Chip detection alone cannot identify the model or panel.</p>
-    <fieldset id="choices" data-releases={JSON.stringify(releases)} data-local={local}>
+    <fieldset id="choices" data-releases={JSON.stringify(releases)}>
       <legend>1. Choose your reader and firmware</legend>
       <label>
         Manufacturer

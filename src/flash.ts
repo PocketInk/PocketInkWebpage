@@ -12,8 +12,17 @@ const chipId = (d: Device) => (d.chip === 'ESP32-S3' ? 9 : d.chip === 'ESP32-C3'
 const offset = 0x10000
 export const capacity = 0x640000
 
+// An app BIN omits these regions. Pin them to the frontlit A4 build's factory reference.
+const a4Layout = {
+  offset,
+  capacity,
+  boot: '6e513914db2824287dfba41d90a6bf2907bae72cdcdd5fe12b97a80bb1341533',
+  table: 'bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce',
+  selector: 'f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0',
+}
+
 // Restrict board detection to the digest-checked extent of the app, excluding old slot contents.
-async function imageLength(data: Uint8Array, d: Device) {
+async function inspectImage(data: Uint8Array, d: Device) {
   const view = new DataView(data.buffer, data.byteOffset, data.length)
   check(
     data[0] === 0xe9 &&
@@ -24,25 +33,41 @@ async function imageLength(data: Uint8Array, d: Device) {
     'Unknown image format or chip.',
   )
   let end = 24
+  let checksum = 0xef
   for (let i = 0; i < data[1]; i++) {
+    check(end + 8 <= data.length, 'Truncated segment header.')
+    const start = end + 8
     end += 8 + view.getUint32(end + 4, true)
     check(end <= data.length, 'Invalid segment size.')
+    for (let j = start; j < end; j++) checksum ^= data[j]
   }
   end = Math.ceil((end + 1) / 16) * 16
+  check(data[end - 1] === checksum, 'Invalid ESP image checksum.')
   const hash = await digest(data.subarray(0, end))
   const stored = Array.from(data.subarray(end, end + 32), (v) => v.toString(16).padStart(2, '0')).join('')
   check(end + 32 <= capacity && hash === stored, 'Invalid ESP image digest.')
-  const tags = new TextDecoder('latin1')
-    .decode(data.subarray(0, end))
-    .match(/CROSSPOINT-BOARD-V1:[^;]{1,23};/g)
+  const contents = new TextDecoder('latin1').decode(data.subarray(0, end))
+  const tags = contents.match(/CROSSPOINT-BOARD-V1:[^;]{1,23};/g)
   check(
     tags?.length === 1 && tags[0] === 'CROSSPOINT-BOARD-V1:' + d.board + ';',
     'Installed or selected board does not match.',
   )
-  return end + 32
+  return { length: end + 32, contents }
 }
 
-export async function validate(data: Uint8Array, d: Device, r: Firmware) {
+export async function validate(data: Uint8Array, d: Device, r: Firmware | 'local'): Promise<Firmware> {
+  const { length, contents } = await inspectImage(data, d)
+  check(length === data.length, 'Unexpected data after firmware.')
+  const sha256 = await digest(data)
+  if (r === 'local') {
+    check(d.key === 'eego', 'Local builds require a frontlit EEGOREAD A4.')
+    const version = contents.match(/PocketInk (\d+\.\d+\.\d+[\w.+/-]*)\0/)?.[1]
+    if (!version) throw Error('Missing PocketInk version. Choose the application BIN.')
+    return {
+      device: d.id, chip: d.chip, board: d.board, channel: 'local', version,
+      size: data.length, sha256, layout: a4Layout,
+    }
+  }
   check(
     r.device === d.id &&
       r.chip === d.chip &&
@@ -50,10 +75,10 @@ export async function validate(data: Uint8Array, d: Device, r: Firmware) {
       r.layout.offset === offset &&
       r.layout.capacity === capacity &&
       r.size === data.length &&
-      (await digest(data)) === r.sha256,
+      sha256 === r.sha256,
     'Image checksum, device or layout mismatch.',
   )
-  check((await imageLength(data, d)) === data.length, 'Unexpected data after firmware.')
+  return r
 }
 
 export async function inspect(loader: ESPLoader, d: Device, r: Firmware) {
@@ -79,7 +104,7 @@ export async function inspect(loader: ESPLoader, d: Device, r: Firmware) {
   )
   const app = new Uint8Array(capacity)
   for (let i = 0; i < capacity; i += 0x40000) app.set(await loader.readFlash(offset + i, 0x40000), i)
-  await imageLength(app, d)
+  await inspectImage(app, d)
 }
 
 export async function writeApp(

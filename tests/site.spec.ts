@@ -99,10 +99,19 @@ test('unverified device and unsupported browser', async ({ page }) => {
   await page.getByRole('navigation').getByText('Installation').click()
   await expect(page.locator('#choices')).not.toHaveAttribute('data-local')
   await page.locator('#source').selectOption('file')
-  await expect(page.locator('#binary')).toBeDisabled()
+  await expect(page.locator('#binary')).toBeEnabled()
+  await expect(page.locator('#channel')).toBeHidden()
+  await expect(page.locator('#version')).toBeHidden()
+  await page.locator('#binary').setInputFiles({
+    name: 'invalid.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('broken'),
+  })
+  await expect(page.locator('#availability')).toContainText('Installation blocked')
+  await expect(page.locator('#backup')).toBeDisabled()
   await expect(page.locator('#support')).toContainText('unavailable')
-  await expect(page.locator('#channel')).toHaveValue('stable')
   await page.locator('#model').selectOption('A4 Lite')
+  await expect(page.locator('#source')).toHaveValue('catalog')
+  await expect(page.locator('#source option[value=file]')).toBeDisabled()
+  await expect(page.locator('#channel')).toHaveValue('stable')
   await expect(page.locator('#variant')).toHaveValue('No frontlight')
   await page.locator('#channel').selectOption('beta')
   await expect(page.locator('#availability')).toContainText('No approved beta')
@@ -119,15 +128,11 @@ test.describe('real development image with mock serial access', () => {
   test.skip(!filename, 'Build and verify eego_a4 for integration coverage')
   test('local A4 file matches the build and is cleared on profile change', async ({ page }) => {
     const r = JSON.parse(readFileSync(dir + filename, 'utf8'))
-    await page.route('**/install/', async (route) => {
-      const response = await route.fetch()
-      const body = (await response.text()).replace('id="choices"', `id="choices" data-local='${JSON.stringify(r)}'`)
-      await route.fulfill({ response, body })
-    })
     await page.addInitScript(() => Object.defineProperty(navigator, 'serial', {
       value: { requestPort: async () => { throw Error('USB denied') } },
     }))
     await page.goto('/install/')
+    await page.locator('#source').selectOption('file')
     const file = page.locator('#binary')
     await expect(file).toBeVisible()
     await expect(page.locator('#backup')).toBeDisabled()
@@ -137,6 +142,8 @@ test.describe('real development image with mock serial access', () => {
     await expect(page.locator('#availability')).toContainText('Installation blocked')
     await expect(page.locator('#backup')).toBeDisabled()
     await file.setInputFiles(dir + r.binary)
+    await expect(page.locator('#availability')).toContainText('Local build')
+    await expect(page.locator('#availability')).toContainText(r.version)
     await expect(page.locator('#availability')).toContainText(r.sha256)
     await page.locator('#backup').check()
     await page.locator('#connect').click()
@@ -144,7 +151,7 @@ test.describe('real development image with mock serial access', () => {
     await page.locator('#backup').check()
     await page.locator('#model').selectOption('A4 Lite')
     await expect(file).toHaveValue('')
-    await expect(file).toBeDisabled()
+    await expect(file).toBeHidden()
     await expect(page.locator('#connect')).toBeDisabled()
   })
   for (const missing of [true, false]) {
@@ -199,7 +206,12 @@ test.describe('real development image with mock serial access', () => {
     const bytes = new Uint8Array(readFileSync(dir + r.binary))
     const d = catalog.devices[0]
     await validate(bytes, d, r)
-    await expect(validate(bytes, catalog.devices[2], r)).rejects.toThrow('mismatch')
+    await expect(validate(bytes, d, 'local')).resolves.toMatchObject({
+      version: r.version, sha256: r.sha256, layout: r.layout, channel: 'local',
+    })
+    await expect(validate(bytes, catalog.devices[1], 'local')).rejects.toThrow('frontlit')
+    await expect(validate(bytes, catalog.devices[2], 'local')).rejects.toThrow('board')
+    await expect(validate(bytes, d, { ...r, sha256: '' })).rejects.toThrow('mismatch')
     const rom = {
       detectChip: async () => {},
       chip: { CHIP_NAME: d.chip },

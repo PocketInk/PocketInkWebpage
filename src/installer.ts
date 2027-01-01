@@ -1,12 +1,11 @@
 import { devices, url, type Firmware, type Release } from './catalog'
-import { capacity, validate, inspect, writeApp } from './flash'
+import { capacity, digest, validate, inspect, writeApp } from './flash'
 import type { ESPLoader } from '@espressif/esptool-js'
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const select = (id: string) => byId<HTMLSelectElement>(id)
 const choices = byId<HTMLFieldSetElement>('choices')
 const releases: Release[] = JSON.parse(choices.dataset.releases!)
-const local: Firmware | undefined = choices.dataset.local ? JSON.parse(choices.dataset.local) : undefined
 const binary = byId<HTMLInputElement>('binary')
 const maker = select('maker'),
   model = select('model'),
@@ -34,19 +33,19 @@ function populate(target: HTMLSelectElement, list: string[], value?: string) {
   if (value && list.includes(value)) target.value = value
   target.disabled = !list.length
 }
-async function readRelease(r: Release, signal: AbortSignal, file?: File) {
+async function checkManifest(r: Release, signal: AbortSignal) {
   const name = 'pocketink-v' + r.version + '-' + r.device
   if (!/^[A-Za-z0-9.-]+$/.test(name) || r.manifest !== name + '.json' || r.binary !== name + '.bin')
     throw Error('Invalid artifact name.')
-  const fetchFile = async (file: string) => {
-    const response = await fetch(url('firmware/' + file), { signal, redirect: 'error' })
-    if (!response.ok) throw Error('Missing firmware artifact.')
-    return response
-  }
-  const manifest = await (await fetchFile(r.manifest)).json()
+  const manifest = await (await fetchFile(r.manifest, signal)).json()
   if (JSON.stringify(manifest) !== JSON.stringify(r))
     throw Error('Manifest differs from the release catalog.')
-  return (file ?? await fetchFile(r.binary)).arrayBuffer()
+}
+
+async function fetchFile(file: string, signal: AbortSignal) {
+  const response = await fetch(url('firmware/' + file), { signal, redirect: 'error' })
+  if (!response.ok) throw Error('Missing firmware artifact.')
+  return response
 }
 
 async function refresh(event?: Event) {
@@ -54,7 +53,7 @@ async function refresh(event?: Event) {
   request?.abort()
   const controller = (request = new AbortController())
   const { signal } = controller
-  image = undefined
+  release = image = undefined
   result.textContent = ''
   progress.hidden = true
   backup.checked = false
@@ -73,53 +72,67 @@ async function refresh(event?: Event) {
   )
   current = variants.find((d) => d.variant === variant.value)!
   byId('compat').textContent = [current.chip, current.resolution.join(' × '), current.notes].join(' · ')
-  const available = releases.filter((r) => r.device === current.id && r.channel === channel.value)
-  populate(
-    version,
-    available.map((r) => r.version),
-    version.value,
-  )
   const status = byId('availability')
+  const profileReleases = releases.filter((r) => r.device === current.id)
+  const allowBuild = current.key === 'eego'
+  const fileOption = source.querySelector<HTMLOptionElement>('[value="file"]')!
+  fileOption.hidden = fileOption.disabled = !allowBuild && !profileReleases.length
+  if (fileOption.disabled) source.value = 'catalog'
   const fromFile = source.value === 'file'
-  const development = fromFile && current.key === 'eego' && local?.channel === 'development'
   byId('file-choice').hidden = !fromFile
-  byId('channel-label').hidden = byId('version-label').hidden = development
-  byId('file-help').textContent = development
-    ? 'Select build/PocketInk-A4.bin from ./build_a4.sh. Experimental update for a frontlit A4 with a matching bootloader and installed board tag. Stock readers may be incompatible.'
-    : 'The file must match an approved version. For a development build on a frontlit A4, run ./build_a4.sh and make website, then open Installation on localhost.'
-  const selected = available.find((r) => r.version === version.value)
-  release = development ? local : selected
-  binary.disabled = !release
-  if (!release) {
-    version.replaceChildren(new Option('No approved version', ''))
-    version.disabled = true
-    status.textContent = 'No approved ' + channel.value + ' image for this profile. Installation is disabled.'
-    return
-  }
-  const file = binary.files?.[0]
-  if (fromFile && !file) {
-    status.textContent = 'Choose a BIN for ' + release.version + '. The file stays in your browser.'
-    return
-  }
+  byId('channel-label').hidden = byId('version-label').hidden = fromFile
   status.textContent = 'Verifying firmware…'
   try {
-    const r = release
-    if (file && (!/\.bin$/i.test(file.name) || file.size !== r.size || file.size > capacity))
-      throw Error('Expected an application BIN of ' + r.size + ' bytes.')
-    const bytes = development && file ? await file.arrayBuffer() : await readRelease(selected!, signal, file)
-    const data = new Uint8Array(bytes)
+    let data: Uint8Array
+    let expected: Firmware | 'local'
+    if (fromFile) {
+      byId('file-help').textContent = allowBuild
+        ? 'Use a trusted PocketInk application BIN for the frontlit A4. Compare its SHA-256 with your build output. Experimental updates require an existing compatible installation.'
+        : 'Choose a BIN from an approved release for this reader.'
+      const file = binary.files?.[0]
+      if (!file) {
+        status.textContent = 'Choose an application BIN. The file stays in your browser.'
+        return
+      }
+      if (!/\.bin$/i.test(file.name) || !file.size || file.size > capacity)
+        throw Error('Choose a non-empty application BIN up to ' + capacity + ' bytes.')
+      data = new Uint8Array(await file.arrayBuffer())
+      const hash = profileReleases.length ? await digest(data) : undefined
+      const match = profileReleases.find((r) => r.sha256 === hash)
+      if (match) await checkManifest(match, signal)
+      else if (!allowBuild) throw Error('File does not match an approved release for this reader.')
+      expected = match ?? 'local'
+    } else {
+      const available = profileReleases.filter((r) => r.channel === channel.value)
+      populate(
+        version,
+        available.map((r) => r.version),
+        version.value,
+      )
+      const selected = available.find((r) => r.version === version.value)
+      if (!selected) {
+        version.replaceChildren(new Option('No approved version', ''))
+        status.textContent = 'No approved ' + channel.value + ' image for this profile.' +
+          (allowBuild ? ' To use your own build, select Local BIN file.' : '')
+        return
+      }
+      await checkManifest(selected, signal)
+      data = new Uint8Array(await (await fetchFile(selected.binary, signal)).arrayBuffer())
+      expected = selected
+    }
     if (signal.aborted) return
-    await validate(data, current, r)
+    const r = await validate(data, current, expected)
     if (signal.aborted) return
+    release = r
     image = data
-    status.textContent = 'Verified image · ' + r.version + ' · SHA-256 ' + r.sha256
+    const label = r.channel === 'local' ? 'Local build · integrity checks passed' : 'Verified image'
+    status.textContent = label + ' · ' + r.version + ' · SHA-256 ' + r.sha256
     backup.disabled = !supported
   } catch (error) {
     if (!signal.aborted) status.textContent = String(error) + ' Installation blocked.'
   }
 }
 maker.value = current.manufacturer
-if (local && current.key === 'eego') source.value = 'file'
 choices.onchange = refresh
 void refresh()
 backup.onchange = () => {

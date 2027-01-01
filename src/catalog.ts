@@ -31,7 +31,7 @@ export const guide = {
     'USB installation',
     'Start with a data cable, a charged reader and a backup of your SD card. The installer needs a desktop browser with Web Serial on localhost or HTTPS. If Web Serial is unavailable, use the command line on macOS.',
     'In the project directory, run make backup to list USB ports. Use make backup PORT=/dev/cu.YOUR_PORT to read the flash twice. Keep both the dump and its SHA-256 file private.',
-    'For a local test on a frontlit EEGOREAD A4, run ./build_a4.sh and then make website. Open Installation at the local address, choose Local BIN file and select build/PocketInk-A4.bin. Keep the matching JSON beside it. Reload the page after each build. The public site accepts only approved versions.',
+    'For an experimental update on a frontlit EEGOREAD A4, run ./build_a4.sh. In Installation, choose Local BIN file and select build/PocketInk-A4.bin. The file stays in your browser. Use only a build you trust. The installer checks integrity but cannot verify who built it.',
     'Compare the SHA-256 with the script output. Confirm your backup, connect the reader and review the app0 write. Stop on any mismatch. This cannot convert an incompatible stock reader. Keep the cable connected and the page open until readback succeeds. Restart manually and check About.',
     'For approved A4 bench testing only, run make build-eego and make flash-eego PORT=/dev/cu.YOUR_PORT. The tool checks the existing bootloader, app0 selector, partitions and board tag before asking for confirmation. Stop if anything differs. Other profiles have no local write command.',
   ],
@@ -49,7 +49,7 @@ export const guide = {
   troubleshooting: [
     'Troubleshooting',
     'No USB port? Try another data cable, close serial monitors and check the system’s USB device list. If the browser lacks Web Serial, follow the command-line guide.',
-    'No version listed? That profile has no approved image on the selected channel. A rejected chip, partition, selector or checksum means you should stop.',
+    'No version listed? That profile has no approved image on the selected channel. For your own frontlit A4 build, choose Local BIN file. A rejected chip, partition, selector or checksum means you should stop.',
   ],
   about: [
     'About PocketInk',
