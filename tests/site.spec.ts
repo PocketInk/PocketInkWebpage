@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { ESPLoader, Transport } from '@espressif/esptool-js'
@@ -184,6 +184,104 @@ test('USB check reports every mismatched region and stops before reading the app
 })
 
 const dir = '.artifacts/development/'
+const factoryFixture = process.env.POCKETINK_FACTORY_BIN
+
+test('auto-detected first installation verifies the backup and gates writes on download and readback', async ({ page }) => {
+  test.skip(!factoryFixture, 'Set POCKETINK_FACTORY_BIN to a verified A4 factory build')
+  const factory = readFileSync(factoryFixture!)
+  const header = factory.subarray(0, 0x10000).toString('base64')
+  await page.addInitScript(() => Object.defineProperty(navigator, 'serial', {
+    value: { requestPort: async () => ({}) },
+  }))
+  await page.route(/\/_astro\/lib\.[^/]+\.js$/, (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      const flash = new Uint8Array(0x1000000).fill(0x53)
+      flash.set(Uint8Array.fromBase64(${JSON.stringify(header)}))
+      flash[0] ^= 1
+      flash[0xf000] ^= 1
+      const writes = []
+      let fullReadStarts = 0
+      class Transport { async disconnect() {} }
+      class ESPLoader {
+        chip = { CHIP_NAME: 'ESP32-S3' }
+        IS_STUB = true
+        transport = new Transport()
+        async detectChip() {}
+        async getSecurityInfo() { return { chipId: 9, flags: 0, flashCryptCnt: 0 } }
+        async runStub() {}
+        async detectFlashSize() { return '16MB' }
+        async readFlash(start, size) {
+          const copy = flash.slice(start, start + size)
+          if (start === 0 && size === 0x40000 && ++fullReadStarts === 2) copy[0x9000] ^= 1
+          return copy
+        }
+        async writeFlash(options) {
+          if (options.eraseAll || options.fileArray.length !== 1) throw Error('Unexpected flash write')
+          const { address, data } = options.fileArray[0]
+          writes.push([address, data.length])
+          document.body.dataset.writes = JSON.stringify(writes)
+          flash.set(data, address)
+          if (address === 0x10000 && !document.body.dataset.allowAppReadback) flash[address] ^= 1
+          options.reportProgress(0, data.length, data.length)
+        }
+      }
+      export { ESPLoader, Transport };
+    `,
+  }))
+  await page.goto('/install/')
+  await page.locator('#source').selectOption('file')
+  const file = page.locator('#binary')
+  await file.setInputFiles({
+    name: 'application.bin', mimeType: 'application/octet-stream', buffer: factory.subarray(0x10000),
+  })
+  await expect(page.locator('#availability')).toContainText('Local build')
+  await expect(page.locator('#connect')).toBeDisabled()
+  const damaged = Buffer.from(factory)
+  damaged[0] ^= 1
+  await file.setInputFiles({ name: 'damaged.bin', mimeType: 'application/octet-stream', buffer: damaged })
+  await expect(page.locator('#availability')).toContainText('Factory bootloader, partition table or OTA selector')
+  await expect(page.locator('#connect')).toBeDisabled()
+  await file.setInputFiles({ name: 'renamed.bin', mimeType: 'application/octet-stream', buffer: factory })
+  await expect(page.locator('#availability')).toContainText('First installation · Factory image verified')
+  await expect(page.locator('#backup')).toBeHidden()
+  await page.locator('#connect').click()
+  await expect(page.locator('#result')).toContainText('Flash backup verification failed.')
+  await expect(page.locator('#write')).toBeHidden()
+  await expect(page.locator('body')).not.toHaveAttribute('data-writes')
+  await page.locator('#connect').click()
+  await expect(page.locator('#review')).toBeVisible()
+  await downloadFactoryBackup(page)
+  await page.locator('#write').click()
+  await expect(page.locator('#result')).toContainText('Flash readback failed at 0x10000.')
+  await expect(page.locator('body')).toHaveAttribute('data-writes', JSON.stringify([
+    [0x10000, factory.length - 0x10000],
+  ]))
+  await page.locator('body').evaluate((body) => { body.dataset.allowAppReadback = 'true' })
+  await page.locator('#connect').click()
+  await expect(page.locator('#review')).toBeVisible()
+  await downloadFactoryBackup(page)
+  await page.locator('#write').click()
+  await expect(page.locator('#result')).toContainText('Readback verified.')
+  await expect(page.locator('body')).toHaveAttribute('data-writes', JSON.stringify([
+    [0x10000, factory.length - 0x10000], [0x10000, factory.length - 0x10000],
+    [0, 0x8000], [0xe000, 0x2000],
+  ]))
+  await page.locator('#model').selectOption('A4 Lite')
+  await expect(page.locator('#source option[value=file]')).toBeDisabled()
+  await expect(page.locator('#binary')).toHaveValue('')
+})
+
+async function downloadFactoryBackup(page: Page) {
+  await expect(page.locator('#confirm')).toBeHidden()
+  await expect(page.locator('#write')).toBeDisabled()
+  const download = page.waitForEvent('download')
+  await page.locator('#download-backup').click()
+  const saved = await (await download).path()
+  expect(readFileSync(saved)).toHaveLength(0x1000000)
+  await expect(page.locator('#write')).toBeEnabled()
+}
+
 const filename = (existsSync(dir) ? readdirSync(dir) : [])
   .filter((f) => f.endsWith('-eegoread-a4.json'))
   .sort((a, b) => statSync(dir + b).mtimeMs - statSync(dir + a).mtimeMs)[0]

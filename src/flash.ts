@@ -10,7 +10,12 @@ export async function digest(data: Uint8Array) {
 }
 const chipId = (d: Device) => (d.chip === 'ESP32-S3' ? 9 : d.chip === 'ESP32-C3' ? 5 : -1)
 const offset = 0x10000
+const tableOffset = 0x8000
+const tableEnd = 0x8c00
+const selectorOffset = 0xe000
+const flashSize = 0x1000000
 export const capacity = 0x640000
+export const factoryCapacity = offset + capacity
 
 // An app BIN omits these regions. Pin them to the frontlit A4 build's factory reference.
 const a4Layout = {
@@ -81,7 +86,7 @@ export async function validate(data: Uint8Array, d: Device, r: Firmware | 'local
   return r
 }
 
-export async function inspect(loader: ESPLoader, d: Device, r: Firmware) {
+export async function connectToFlash(loader: ESPLoader, d: Device) {
   await loader.detectChip()
   const info = await loader.getSecurityInfo()
   check(loader.chip.CHIP_NAME === d.chip && info.chipId === chipId(d), 'USB chip mismatch.')
@@ -95,35 +100,51 @@ export async function inspect(loader: ESPLoader, d: Device, r: Firmware) {
     loader.IS_STUB && (await loader.detectFlashSize()) === '16MB',
     'Unknown flash geometry or unavailable readback.',
   )
-  const header = await loader.readFlash(0, offset)
-  const [boot, table, selector] = await Promise.all([
-    digest(header.subarray(0, 0x8000)),
-    digest(header.subarray(0x8000, 0x8c00)),
-    digest(header.subarray(0xe000)),
+}
+
+function layoutDigests(header: Uint8Array) {
+  return Promise.all([
+    digest(header.subarray(0, tableOffset)),
+    digest(header.subarray(tableOffset, tableEnd)),
+    digest(header.subarray(selectorOffset, offset)),
   ])
+}
+
+export async function inspect(loader: ESPLoader, d: Device, r: Firmware) {
+  await connectToFlash(loader, d)
+  const header = await loader.readFlash(0, offset)
+  const [boot, table, selector] = await layoutDigests(header)
   const mismatches = [
     boot !== r.layout.boot && 'bootloader',
     table !== r.layout.table && 'partition table',
     selector !== r.layout.selector && 'OTA selector for app0',
   ].filter(Boolean)
   check(!mismatches.length, 'Reader differs from the required configuration in ' + mismatches.join(', ') + '.')
-  const app = new Uint8Array(capacity)
-  for (let i = 0; i < capacity; i += 0x40000) app.set(await loader.readFlash(offset + i, 0x40000), i)
-  await inspectImage(app, d)
+  await inspectImage(await readRegion(loader, offset, capacity), d)
 }
 
-export async function writeApp(
+async function readRegion(loader: ESPLoader, address: number, size: number, report?: (value: number) => void) {
+  const data = new Uint8Array(size)
+  for (let i = 0; i < size; i += 0x40000) {
+    const length = Math.min(0x40000, size - i)
+    const chunk = await loader.readFlash(address + i, length)
+    check(chunk.length === length, 'Incomplete flash read.')
+    data.set(chunk, i)
+    report?.((i + length) / size)
+  }
+  return data
+}
+
+async function writeRegion(
   loader: ESPLoader,
+  address: number,
   data: Uint8Array,
-  r: Firmware,
+  sha256: string,
   update: (value: number) => void,
 ) {
-  check(
-    r.layout.offset === offset && data.length <= capacity && (await digest(data)) === r.sha256,
-    'Image changed. Write blocked.',
-  )
+  check((await digest(data)) === sha256, 'Image changed. Write blocked.')
   await loader.writeFlash({
-    fileArray: [{ address: offset, data }],
+    fileArray: [{ address, data }],
     flashMode: 'keep',
     flashSize: 'keep',
     flashFreq: 'keep',
@@ -131,11 +152,63 @@ export async function writeApp(
     compress: true,
     reportProgress: (_, done, total) => update(done / total),
   })
-  const copy = new Uint8Array(data.length)
-  for (let i = 0; i < data.length; i += 0x40000)
-    copy.set(await loader.readFlash(offset + i, Math.min(0x40000, data.length - i)), i)
   check(
-    (await digest(copy)) === r.sha256,
-    'Flash readback failed. Keep the reader connected and follow recovery instructions.',
+    (await digest(await readRegion(loader, address, data.length))) === sha256,
+    'Flash readback failed at 0x' + address.toString(16) + '. Keep the reader connected and follow recovery instructions.',
   )
+}
+
+export async function writeApp(loader: ESPLoader, data: Uint8Array, r: Firmware, update: (value: number) => void) {
+  check(r.layout.offset === offset && data.length === r.size && data.length <= capacity, 'Invalid application write.')
+  await writeRegion(loader, offset, data, r.sha256, update)
+}
+
+export function hasFactoryPartitionTable(data: Uint8Array) {
+  // Two ESP partition entries distinguish a merged factory image from an app BIN.
+  return data[tableOffset] === 0xaa && data[tableOffset + 1] === 0x50 &&
+    data[tableOffset + 32] === 0xaa && data[tableOffset + 33] === 0x50
+}
+
+export async function validateFactory(data: Uint8Array, d: Device) {
+  check(d.key === 'eego' && data.length > offset && data.length <= factoryCapacity,
+    'Choose a factory BIN for the frontlit EEGOREAD A4.')
+  const [boot, table, selector] = await layoutDigests(data)
+  check(boot === a4Layout.boot && table === a4Layout.table && selector === a4Layout.selector,
+    'Factory bootloader, partition table or OTA selector does not match the PocketInk A4 build.')
+  const app = data.slice(offset)
+  const release = await validate(app, d, 'local')
+  return { app, release, bootloader: data.slice(0, tableOffset), selector: data.slice(selectorOffset, offset) }
+}
+
+export type FactoryImage = Awaited<ReturnType<typeof validateFactory>>
+
+export async function backupForFactory(loader: ESPLoader, d: Device, report: (progress: number) => void) {
+  await connectToFlash(loader, d)
+  const table = await readRegion(loader, tableOffset, tableEnd - tableOffset)
+  check(await digest(table) === a4Layout.table,
+    'First installation requires the supported A4 partition table. Keep the existing firmware.')
+  const data = await readRegion(loader, 0, flashSize, (value) => report(value / 2))
+  const sha256 = await digest(data)
+  const secondRead = await readRegion(loader, 0, flashSize, (value) => report((1 + value) / 2))
+  check(await digest(secondRead) === sha256, 'Flash backup verification failed. Nothing was written.')
+  const [boot, confirmedTable, selector] = await layoutDigests(data)
+  check(confirmedTable === a4Layout.table, 'The partition table changed during backup.')
+  return { data, sha256, boot, selector }
+}
+
+export async function installFactory(
+  loader: ESPLoader,
+  factory: FactoryImage,
+  previous: Pick<Awaited<ReturnType<typeof backupForFactory>>, 'boot' | 'selector'>,
+  report: (stage: string, value: number) => void,
+) {
+  // Keep the existing partition table and app1. Select the new app only after readback succeeds.
+  const [boot, table, selector] = await layoutDigests(await readRegion(loader, 0, offset))
+  check(boot === previous.boot && table === a4Layout.table && selector === previous.selector,
+    'Reader configuration changed after backup. Start again before writing.')
+  await writeApp(loader, factory.app, factory.release, (value) => report('app0', value))
+  if (boot !== a4Layout.boot)
+    await writeRegion(loader, 0, factory.bootloader, a4Layout.boot, (value) => report('bootloader', value))
+  if (selector !== a4Layout.selector)
+    await writeRegion(loader, selectorOffset, factory.selector, a4Layout.selector, (value) => report('OTA selector', value))
 }

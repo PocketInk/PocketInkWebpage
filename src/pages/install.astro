@@ -47,7 +47,7 @@ import { releases } from '../releases'
       </label>
       <div id="file-choice" hidden>
         <label>
-          Application BIN
+          Firmware BIN
           <input type="file" id="binary" accept=".bin" aria-describedby="file-help" />
         </label>
         <p id="file-help"></p>
@@ -59,13 +59,14 @@ import { releases } from '../releases'
       Checking release catalog…
     </p>
     <h2>2. Protect your books</h2>
-    <p>{requirements} Back up your SD card separately. A failed write can leave the reader unable to boot.</p>
+    <p id="backup-help">{requirements} Back up your SD card separately. A failed write can leave the reader unable to boot.</p>
     <p>
       <a href={url('docs/installation/')}>Backup and command-line instructions</a> ·{' '}
       <a href={url('docs/recovery/')}>Recovery guide</a>
     </p>
-    <label>
-      <input id="backup" type="checkbox" disabled /> I verified my backup and checked the model and panel.
+    <label id="backup-row">
+      <input id="backup" type="checkbox" disabled />
+      I verified my backup and checked the model and panel.
     </label>
     <h2>3. Connect over USB</h2>
     <p id="support">Use a desktop browser with Web Serial on HTTPS or localhost.</p>
@@ -75,8 +76,12 @@ import { releases } from '../releases'
     <div id="review" hidden>
       <h2>4. Review the write</h2>
       <p class="status" id="summary"></p>
-      <label>
-        <input id="confirm" type="checkbox" /> I authorize overwriting this reader’s active app0 partition.
+      <div id="factory-backup" hidden>
+        <p><a id="download-backup">Download verified flash backup</a>. Store it privately. It can contain saved settings and credentials.</p>
+      </div>
+      <label id="confirm-row">
+        <input id="confirm" type="checkbox" />
+        I authorize overwriting this reader’s active app0 partition.
       </label>
       <div class="actions">
         <button id="write" class="button" disabled>

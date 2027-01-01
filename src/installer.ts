@@ -1,5 +1,8 @@
 import { devices, url, type Firmware, type Release } from './catalog'
-import { capacity, digest, validate, inspect, writeApp } from './flash'
+import {
+  capacity, factoryCapacity, digest, validate, inspect, writeApp,
+  hasFactoryPartitionTable, validateFactory, backupForFactory, installFactory, type FactoryImage,
+} from './flash'
 import type { ESPLoader } from '@espressif/esptool-js'
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -17,12 +20,17 @@ const connect = byId<HTMLButtonElement>('connect'),
   write = byId<HTMLButtonElement>('write')
 const backup = byId<HTMLInputElement>('backup'),
   confirm = byId<HTMLInputElement>('confirm')
+const downloadBackup = byId<HTMLAnchorElement>('download-backup')
+const updateBackupHelp = byId('backup-help').textContent
 const review = byId('review'),
   result = byId('result'),
   progress = byId<HTMLProgressElement>('progress')
 const supported = window.isSecureContext && typeof navigator.serial?.requestPort === 'function'
 let current = devices.find((d) => d.id === new URLSearchParams(location.search).get('device')) ?? devices[0]
 let release: Firmware | undefined, image: Uint8Array | undefined, loader: ESPLoader | undefined
+let factory: FactoryImage | undefined
+let flashBackup: Omit<Awaited<ReturnType<typeof backupForFactory>>, 'data'> | undefined
+let backupDownloadStarted = false
 let request: AbortController | undefined
 if (!supported)
   byId('support').textContent =
@@ -53,11 +61,13 @@ async function refresh(event?: Event) {
   request?.abort()
   const controller = (request = new AbortController())
   const { signal } = controller
-  release = image = undefined
+  release = image = factory = undefined
   result.textContent = ''
   progress.hidden = true
   backup.checked = false
   backup.disabled = connect.disabled = true
+  byId('backup-row').hidden = false
+  byId('backup-help').textContent = updateBackupHelp
   const matching = devices.filter((d) => d.manufacturer === maker.value)
   populate(
     model,
@@ -77,7 +87,7 @@ async function refresh(event?: Event) {
   const allowBuild = current.key === 'eego'
   const fileOption = source.querySelector<HTMLOptionElement>('[value="file"]')!
   fileOption.hidden = fileOption.disabled = !allowBuild && !profileReleases.length
-  if (fileOption.disabled) source.value = 'catalog'
+  if (source.selectedOptions[0]?.disabled) source.value = 'catalog'
   const fromFile = source.value === 'file'
   byId('file-choice').hidden = !fromFile
   byId('channel-label').hidden = byId('version-label').hidden = fromFile
@@ -87,16 +97,31 @@ async function refresh(event?: Event) {
     let expected: Firmware | 'local'
     if (fromFile) {
       byId('file-help').textContent = allowBuild
-        ? 'Use a trusted PocketInk application BIN for the frontlit A4. Compare its SHA-256 with your build output. Experimental updates require an existing compatible installation.'
+        ? 'Use firmware.factory.bin for a first installation or the application BIN for an update. Use a trusted build and compare its app SHA-256 with your build output.'
         : 'Choose a BIN from an approved release for this reader.'
       const file = binary.files?.[0]
       if (!file) {
-        status.textContent = 'Choose an application BIN. The file stays in your browser.'
+        status.textContent = 'Choose a firmware BIN. The file stays in your browser.'
         return
       }
-      if (!/\.bin$/i.test(file.name) || !file.size || file.size > capacity)
-        throw Error('Choose a non-empty application BIN up to ' + capacity + ' bytes.')
+      if (!/\.bin$/i.test(file.name) || !file.size || file.size > (allowBuild ? factoryCapacity : capacity))
+        throw Error('Choose a firmware BIN sized for this reader.')
       data = new Uint8Array(await file.arrayBuffer())
+      if (signal.aborted) return
+      if (hasFactoryPartitionTable(data)) {
+        const prepared = await validateFactory(data, current)
+        if (signal.aborted) return
+        factory = prepared
+        release = prepared.release
+        image = prepared.app
+        status.textContent = 'First installation · Factory image verified · ' + release.version +
+          ' · App SHA-256 ' + release.sha256
+        byId('backup-row').hidden = true
+        byId('backup-help').textContent =
+          'Back up your SD card separately. The installer will create and verify a full flash backup after connecting. An interrupted write can leave the reader unable to boot.'
+        updateConnectButton()
+        return
+      }
       const hash = profileReleases.length ? await digest(data) : undefined
       const match = profileReleases.find((r) => r.sha256 === hash)
       if (match) await checkManifest(match, signal)
@@ -129,22 +154,35 @@ async function refresh(event?: Event) {
     status.textContent = label + ' · ' + r.version + ' · SHA-256 ' + r.sha256
     backup.disabled = !supported
   } catch (error) {
-    if (!signal.aborted) status.textContent = String(error) + ' Installation blocked.'
+    if (!signal.aborted) status.textContent = (error instanceof Error ? error.message : String(error)) +
+      ' Installation blocked.'
   }
 }
 maker.value = current.manufacturer
 choices.onchange = refresh
 void refresh()
-backup.onchange = () => {
-  connect.disabled = !backup.checked || !image || !supported
+function updateConnectButton() {
+  connect.disabled = !supported || !image || (!factory && !backup.checked)
 }
-confirm.onchange = () => {
-  write.disabled = !confirm.checked
+backup.onchange = updateConnectButton
+function updateWriteButton() {
+  write.disabled = factory ? !backupDownloadStarted : !confirm.checked
+}
+confirm.onchange = updateWriteButton
+downloadBackup.onclick = () => {
+  if (!flashBackup || review.hidden) return
+  backupDownloadStarted = true
+  result.textContent = 'Keep the downloaded backup. Check the reader label before installing.'
+  updateWriteButton()
 }
 async function close() {
   review.hidden = true
   write.disabled = true
   confirm.checked = false
+  if (downloadBackup.hasAttribute('href')) URL.revokeObjectURL(downloadBackup.href)
+  downloadBackup.removeAttribute('href')
+  flashBackup = undefined
+  backupDownloadStarted = false
   try {
     await loader?.transport.disconnect()
   } catch {
@@ -152,12 +190,12 @@ async function close() {
   }
   loader = undefined
   choices.disabled = false
-  backup.disabled = !image || !supported
+  backup.disabled = !!factory || !image || !supported
   backup.checked = false
-  connect.disabled = true
+  updateConnectButton()
 }
 connect.onclick = async () => {
-  if (!image || !release || !backup.checked || !supported) return
+  if (!image || !release || connect.disabled || (!factory && !backup.checked) || !supported) return
   connect.disabled = backup.disabled = choices.disabled = true
   try {
     // Match CrossPoint's USB filters for Xteink, Espressif and supported USB-UART bridges.
@@ -168,25 +206,41 @@ connect.onclick = async () => {
     result.textContent = 'Checking chip, security settings and installed app. Keep the cable connected.'
     const { ESPLoader, Transport } = await import('@espressif/esptool-js')
     loader = new ESPLoader({ transport: new Transport(port), baudrate: 115200 })
-    await inspect(loader, current, release)
+    if (factory) {
+      result.textContent = 'Reading the full flash backup twice. Keep the cable connected.'
+      progress.value = 0
+      progress.hidden = false
+      const { data, ...verified } = await backupForFactory(loader, current, (value) => { progress.value = value })
+      flashBackup = verified
+      downloadBackup.href = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }))
+      downloadBackup.download = 'eegoread-a4-flash-' + verified.sha256.slice(0, 12) + '.bin'
+    } else await inspect(loader, current, release)
+    byId('factory-backup').hidden = !factory
+    byId('confirm-row').hidden = !!factory
+    write.textContent = factory ? 'Install PocketInk' : 'Install firmware'
     byId('summary').textContent = [
       current.manufacturer,
       current.model,
       current.variant,
       current.chip,
-      release.channel,
+      factory ? 'First installation' : release.channel,
       release.version,
       release.size + ' bytes',
-      'app0 at 0x10000',
+      factory ? 'app0, bootloader and OTA selector' : 'app0 at 0x10000',
       release.sha256,
     ].join(' · ')
-    result.textContent = 'Check the reader label once more. USB checks identify the board family only.'
+    result.textContent = factory
+      ? 'Flash backup verified. Download it before installing.'
+      : 'Check the reader label once more. USB checks identify the board family only.'
     review.hidden = false
-    confirm.focus()
+    if (factory) downloadBackup.focus()
+    else confirm.focus()
   } catch (error) {
     result.textContent = 'Connection check stopped before writing. ' +
       (error instanceof Error ? error.message : String(error))
     await close()
+  } finally {
+    progress.hidden = true
   }
 }
 byId('cancel').onclick = async () => {
@@ -194,14 +248,21 @@ byId('cancel').onclick = async () => {
   await close()
 }
 write.onclick = async () => {
-  if (!loader || !image || !release || !confirm.checked || !backup.checked || write.disabled) return
+  if (!loader || !image || !release || review.hidden || write.disabled) return
+  if (factory ? !flashBackup || !backupDownloadStarted : !confirm.checked || !backup.checked) return
   review.hidden = true
   write.disabled = true
   progress.hidden = false
   progress.value = 0
-  result.textContent = 'Writing app0. Do not disconnect.'
+  result.textContent = factory
+    ? 'Checking the reader configuration against the backup. Keep the cable connected.'
+    : 'Writing app0. Do not disconnect.'
   try {
-    await writeApp(loader, image, release, (n) => {
+    if (factory && flashBackup) await installFactory(loader, factory, flashBackup, (stage, value) => {
+      progress.value = value
+      result.textContent = (value === 1 ? 'Verifying ' : 'Writing ') + stage + '. Keep the cable connected.'
+    })
+    else await writeApp(loader, image, release, (n) => {
       progress.value = n
       if (n === 1) result.textContent = 'Verifying flash readback…'
     })
