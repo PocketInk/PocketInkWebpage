@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { ESPLoader, Transport } from '@espressif/esptool-js'
 import { inspect, validate, writeApp } from '../src/flash'
 const catalog = JSON.parse(readFileSync('config/devices.json', 'utf8'))
 
@@ -118,6 +120,38 @@ test('unverified device and unsupported browser', async ({ page }) => {
   await expect(page.locator('#version')).toBeDisabled()
   await expect(page.locator('#connect')).toBeDisabled()
   await expect(page.locator('#write')).toBeHidden()
+})
+
+test('USB Serial/JTAG reads one small frame per ACK and rejects a short frame', async () => {
+  const transport = new Transport({
+    getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
+  } as SerialPort)
+  const loader = new ESPLoader({ transport, baudrate: 115200 })
+  const data = Buffer.alloc(2500, 0xab)
+  const frames = [
+    data.subarray(0, 1024), data.subarray(1024, 2048), data.subarray(2048),
+    createHash('md5').update(data).digest(),
+  ]
+  const acks: number[] = []
+  loader.checkCommand = async (_description, opcode, args) => {
+    expect(opcode).toBe(0xd2)
+    const request = Buffer.from(args!)
+    expect([0, 4, 8, 12].map((offset) => request.readUInt32LE(offset))).toEqual([
+      0x10000, data.length, 1024, 1,
+    ])
+    return 0
+  }
+  transport.read = async () => {
+    expect(acks).toHaveLength(4 - frames.length)
+    return frames.shift()!
+  }
+  transport.write = async (data) => { acks.push(Buffer.from(data).readUInt32LE()) }
+  expect(Buffer.from(await loader.readFlash(0x10000, data.length))).toEqual(data)
+  expect(acks).toEqual([1024, 2048, 2500])
+
+  transport.read = async () => new Uint8Array(1023)
+  await expect(loader.readFlash(0x10000, data.length)).rejects.toThrow('Reset the chip before retrying')
+  expect(acks).toHaveLength(3)
 })
 
 const dir = '.artifacts/development/'

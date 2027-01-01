@@ -1,2 +1,4 @@
 allowBuilds:
   '@espressif/esptool-js': false
+patchedDependencies:
+  '@espressif/esptool-js@0.8.3': patches/@espressif__esptool-js@0.8.3.patch

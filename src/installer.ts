@@ -180,7 +180,8 @@ connect.onclick = async () => {
     review.hidden = false
     confirm.focus()
   } catch (error) {
-    result.textContent = 'Connection stopped. ' + String(error)
+    result.textContent = 'Connection check stopped before writing. ' +
+      (error instanceof Error ? error.message : String(error))
     await close()
   }
 }

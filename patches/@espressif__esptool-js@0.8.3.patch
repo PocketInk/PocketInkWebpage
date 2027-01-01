@@ -1,0 +1,20 @@
+diff --git a/lib/esploader.js b/lib/esploader.js
+index 5084b213ad098708d7c48d52114939f016b7ed84c22b9f0876cc98cb0f3935b4..e4f549278081035745c3f57aa02357199a722c1ca509a1d388ba2a65b6dd7767 100644
+--- a/lib/esploader.js
++++ b/lib/esploader.js
+@@ -1282,10 +1282,11 @@ export class ESPLoader {
+      * @throws {ESPError} If the read fails, the length is wrong, or the MD5 digest does not match.
+      */
+     async readFlash(addr, size, onPacketReceived = null) {
+-        // Four blocks in flight stay inside the 64 KiB Web Serial buffer, including SLIP escapes.
+-        // A larger window lets the stub burst faster than the browser can drain, and Chrome drops bytes.
+-        const blockSize = 0x1000;
+-        const maxInFlight = 4;
++        // Native USB Serial/JTAG can drop bytes during bursts even with a 64 KiB Web Serial buffer.
++        // Request smaller frames and ACK each one before the stub sends the next.
++        const usbJtag = this.isUsbJtagSerialPort();
++        const blockSize = usbJtag ? 0x400 : 0x1000;
++        const maxInFlight = usbJtag ? 1 : 4;
+         let pkt = this._appendArray(this._intToByteArray(addr), this._intToByteArray(size));
+         pkt = this._appendArray(pkt, this._intToByteArray(blockSize));
+         pkt = this._appendArray(pkt, this._intToByteArray(maxInFlight));
