@@ -160,7 +160,11 @@ connect.onclick = async () => {
   if (!image || !release || !backup.checked || !supported) return
   connect.disabled = backup.disabled = choices.disabled = true
   try {
-    const port = await navigator.serial.requestPort()
+    // Match CrossPoint's USB filters for Xteink, Espressif and supported USB-UART bridges.
+    const filters = current.manufacturer === 'Xteink'
+      ? [{ usbVendorId: 0x303a, usbProductId: 0x1001 }]
+      : [0x303a, 0x2886, 0x10c4, 0x1a86].map((usbVendorId) => ({ usbVendorId }))
+    const port = await navigator.serial.requestPort({ filters })
     result.textContent = 'Checking chip, security settings and installed app. Keep the cable connected.'
     const { ESPLoader, Transport } = await import('@espressif/esptool-js')
     loader = new ESPLoader({ transport: new Transport(port), baudrate: 115200 })

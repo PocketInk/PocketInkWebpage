@@ -96,12 +96,17 @@ export async function inspect(loader: ESPLoader, d: Device, r: Firmware) {
     'Unknown flash geometry or unavailable readback.',
   )
   const header = await loader.readFlash(0, offset)
-  check(
-    (await digest(header.subarray(0, 0x8000))) === r.layout.boot &&
-      (await digest(header.subarray(0x8000, 0x8c00))) === r.layout.table &&
-      (await digest(header.subarray(0xe000))) === r.layout.selector,
-    'Bootloader, partitions or active slot mismatch.',
-  )
+  const [boot, table, selector] = await Promise.all([
+    digest(header.subarray(0, 0x8000)),
+    digest(header.subarray(0x8000, 0x8c00)),
+    digest(header.subarray(0xe000)),
+  ])
+  const mismatches = [
+    boot !== r.layout.boot && 'bootloader',
+    table !== r.layout.table && 'partition table',
+    selector !== r.layout.selector && 'OTA selector for app0',
+  ].filter(Boolean)
+  check(!mismatches.length, 'Reader differs from the required configuration in ' + mismatches.join(', ') + '.')
   const app = new Uint8Array(capacity)
   for (let i = 0; i < capacity; i += 0x40000) app.set(await loader.readFlash(offset + i, 0x40000), i)
   await inspectImage(app, d)

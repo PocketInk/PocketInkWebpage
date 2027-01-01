@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { ESPLoader, Transport } from '@espressif/esptool-js'
-import { inspect, validate, writeApp } from '../src/flash'
+import { digest, inspect, validate, writeApp } from '../src/flash'
 const catalog = JSON.parse(readFileSync('config/devices.json', 'utf8'))
 
 for (const [width, height] of [
@@ -158,6 +158,31 @@ test('USB Serial/JTAG reads one small frame per ACK and rejects a short frame', 
   await expect(loader.readFlash(0x10000, data.length)).rejects.toThrow('Digest mismatch')
 })
 
+test('USB check reports every mismatched region and stops before reading the app', async () => {
+  const d = catalog.devices[0]
+  const header = new Uint8Array(0x10000)
+  const r = {
+    device: d.id, chip: d.chip, board: d.board, channel: 'local', version: 'test', size: 0, sha256: '',
+    layout: { offset: 0x10000, capacity: 0x640000, boot: '', table: await digest(header.subarray(0x8000, 0x8c00)), selector: '' },
+  }
+  const loader = {
+    chip: { CHIP_NAME: d.chip },
+    detectChip: async () => {},
+    getSecurityInfo: async () => ({ chipId: 9, flags: 0, flashCryptCnt: 0 }),
+    runStub: async () => {},
+    IS_STUB: true,
+    detectFlashSize: async () => '16MB',
+    readFlash: async (start: number, size: number) => {
+      expect(start).toBe(0)
+      expect(size).toBe(header.length)
+      return header
+    },
+  }
+  await expect(inspect(loader as unknown as ESPLoader, d, r)).rejects.toThrow(
+    'Reader differs from the required configuration in bootloader, OTA selector for app0.',
+  )
+})
+
 const dir = '.artifacts/development/'
 const filename = (existsSync(dir) ? readdirSync(dir) : [])
   .filter((f) => f.endsWith('-eegoread-a4.json'))
@@ -166,9 +191,14 @@ test.describe('real development image with mock serial access', () => {
   test.skip(!filename, 'Build and verify eego_a4 for integration coverage')
   test('local A4 file matches the build and is cleared on profile change', async ({ page }) => {
     const r = JSON.parse(readFileSync(dir + filename, 'utf8'))
-    await page.addInitScript(() => Object.defineProperty(navigator, 'serial', {
-      value: { requestPort: async () => { throw Error('USB denied') } },
-    }))
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'serial', {
+        value: { requestPort: async ({ filters }: SerialPortRequestOptions) => {
+          document.body.dataset.usbFilters = JSON.stringify(filters)
+          throw Error('USB denied')
+        } },
+      })
+    })
     await page.goto('/install/')
     await page.locator('#source').selectOption('file')
     const file = page.locator('#binary')
@@ -186,6 +216,9 @@ test.describe('real development image with mock serial access', () => {
     await page.locator('#backup').check()
     await page.locator('#connect').click()
     await expect(page.locator('#result')).toContainText('USB denied')
+    await expect(page.locator('body')).toHaveAttribute('data-usb-filters', JSON.stringify(
+      [0x303a, 0x2886, 0x10c4, 0x1a86].map((usbVendorId) => ({ usbVendorId })),
+    ))
     await page.locator('#backup').check()
     await page.locator('#model').selectOption('A4 Lite')
     await expect(file).toHaveValue('')
