@@ -127,9 +127,9 @@ test('USB Serial/JTAG reads one small frame per ACK and rejects a short frame', 
     getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
   } as SerialPort)
   const loader = new ESPLoader({ transport, baudrate: 115200 })
-  const data = Buffer.alloc(2500, 0xab)
+  const data = Buffer.concat([Buffer.alloc(256, 0xab), Buffer.alloc(256, 0xc0), Buffer.alloc(130, 0xdb)])
   const frames = [
-    data.subarray(0, 1024), data.subarray(1024, 2048), data.subarray(2048),
+    data.subarray(0, 256), data.subarray(256, 512), data.subarray(512),
     createHash('md5').update(data).digest(),
   ]
   const acks: number[] = []
@@ -137,7 +137,7 @@ test('USB Serial/JTAG reads one small frame per ACK and rejects a short frame', 
     expect(opcode).toBe(0xd2)
     const request = Buffer.from(args!)
     expect([0, 4, 8, 12].map((offset) => request.readUInt32LE(offset))).toEqual([
-      0x10000, data.length, 1024, 1,
+      0x10000, data.length, 256, 1,
     ])
     return 0
   }
@@ -147,11 +147,15 @@ test('USB Serial/JTAG reads one small frame per ACK and rejects a short frame', 
   }
   transport.write = async (data) => { acks.push(Buffer.from(data).readUInt32LE()) }
   expect(Buffer.from(await loader.readFlash(0x10000, data.length))).toEqual(data)
-  expect(acks).toEqual([1024, 2048, 2500])
+  expect(acks).toEqual([256, 512, 642])
 
-  transport.read = async () => new Uint8Array(1023)
+  transport.read = async () => new Uint8Array(255)
   await expect(loader.readFlash(0x10000, data.length)).rejects.toThrow('Reset the chip before retrying')
   expect(acks).toHaveLength(3)
+
+  const badDigest = [data.subarray(0, 256), data.subarray(256, 512), data.subarray(512), Buffer.alloc(16)]
+  transport.read = async () => badDigest.shift()!
+  await expect(loader.readFlash(0x10000, data.length)).rejects.toThrow('Digest mismatch')
 })
 
 const dir = '.artifacts/development/'

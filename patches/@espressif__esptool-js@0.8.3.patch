@@ -1,5 +1,5 @@
 diff --git a/lib/esploader.js b/lib/esploader.js
-index 5084b213ad098708d7c48d52114939f016b7ed84c22b9f0876cc98cb0f3935b4..e4f549278081035745c3f57aa02357199a722c1ca509a1d388ba2a65b6dd7767 100644
+index 5084b213ad098708d7c48d52114939f016b7ed84c22b9f0876cc98cb0f3935b4..50f396d9e4a9f1f065b5821a060031bd05a2776e248e15edd31681a141ce718a 100644
 --- a/lib/esploader.js
 +++ b/lib/esploader.js
 @@ -1282,10 +1282,11 @@ export class ESPLoader {
@@ -10,11 +10,53 @@ index 5084b213ad098708d7c48d52114939f016b7ed84c22b9f0876cc98cb0f3935b4..e4f54927
 -        // A larger window lets the stub burst faster than the browser can drain, and Chrome drops bytes.
 -        const blockSize = 0x1000;
 -        const maxInFlight = 4;
-+        // Native USB Serial/JTAG can drop bytes during bursts even with a 64 KiB Web Serial buffer.
-+        // Request smaller frames and ACK each one before the stub sends the next.
++        // CrossPoint uses 256-byte frames with one in flight for native USB Serial/JTAG.
++        // Larger frames can drop bytes even with a 64 KiB Web Serial buffer.
 +        const usbJtag = this.isUsbJtagSerialPort();
-+        const blockSize = usbJtag ? 0x400 : 0x1000;
++        const blockSize = usbJtag ? 0x100 : 0x1000;
 +        const maxInFlight = usbJtag ? 1 : 4;
          let pkt = this._appendArray(this._intToByteArray(addr), this._intToByteArray(size));
          pkt = this._appendArray(pkt, this._intToByteArray(blockSize));
          pkt = this._appendArray(pkt, this._intToByteArray(maxInFlight));
+@@ -1293,27 +1294,26 @@ export class ESPLoader {
+         if (res != 0) {
+             throw new ESPError("Failed to read memory: " + res);
+         }
+-        let resp = new Uint8Array(0);
+-        while (resp.length < size) {
++        const resp = new Uint8Array(size);
++        let received = 0;
++        while (received < size) {
+             const packet = await this.transport.read(this.FLASH_READ_TIMEOUT);
+             if (!(packet instanceof Uint8Array)) {
+                 throw new ESPError("Failed to read memory: " + packet);
+             }
+-            // A short frame is the tail of a read that is not a multiple of the block size.
+-            // A short frame before that means bytes were dropped. An empty frame is a spare SLIP end.
+-            if (packet.length > 0 && packet.length < blockSize && resp.length + packet.length < size) {
+-                throw new ESPError(`Corrupt data, expected 0x${blockSize.toString(16)} bytes but received 0x${packet.length.toString(16)} bytes. Reset the chip before retrying.`);
++            if (!packet.length) {
++                continue;
+             }
+-            if (packet.length > 0) {
+-                resp = this._appendArray(resp, packet);
+-                await this.transport.write(this._intToByteArray(resp.length));
+-                if (onPacketReceived) {
+-                    onPacketReceived(packet, resp.length, size);
+-                }
++            const expected = Math.min(blockSize, size - received);
++            if (packet.length !== expected) {
++                throw new ESPError(`Corrupt data, expected 0x${expected.toString(16)} bytes but received 0x${packet.length.toString(16)} bytes. Reset the chip before retrying.`);
++            }
++            resp.set(packet, received);
++            received += packet.length;
++            await this.transport.write(this._intToByteArray(received));
++            if (onPacketReceived) {
++                onPacketReceived(packet, received, size);
+             }
+-        }
+-        if (resp.length > size) {
+-            throw new ESPError("Read more than expected.");
+         }
+         // The stub always finishes READ_FLASH with a raw 16-byte MD5 SLIP frame.
+         // The final data packet is already ACKed above; do not ACK the digest.

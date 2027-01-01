@@ -182,7 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@espressif/esptool-js@0.8.3': 3d6fbab336c8b78e7a0cf173b3cd2743983a3c413be524c4f289194940ab13fb
+  '@espressif/esptool-js@0.8.3': 1fc01a29fb7d30db5760a6a2cbad02889640f70e3ae33514d4f27b79a1d2b065
 
 importers:
 
@@ -190,7 +190,7 @@ importers:
     dependencies:
       '@espressif/esptool-js':
         specifier: 0.8.3
-        version: 0.8.3(patch_hash=3d6fbab336c8b78e7a0cf173b3cd2743983a3c413be524c4f289194940ab13fb)
+        version: 0.8.3(patch_hash=1fc01a29fb7d30db5760a6a2cbad02889640f70e3ae33514d4f27b79a1d2b065)
       '@fontsource-variable/host-grotesk':
         specifier: 6.0.0
         version: 6.0.0
@@ -2223,7 +2223,7 @@ snapshots:
     dependencies:
       tslib: 2.9.1
 
-  '@espressif/esptool-js@0.8.3(patch_hash=3d6fbab336c8b78e7a0cf173b3cd2743983a3c413be524c4f289194940ab13fb)':
+  '@espressif/esptool-js@0.8.3(patch_hash=1fc01a29fb7d30db5760a6a2cbad02889640f70e3ae33514d4f27b79a1d2b065)':
     dependencies:
       atob-lite: 2.0.0
       esp-flasher-stub: 1.5.0
